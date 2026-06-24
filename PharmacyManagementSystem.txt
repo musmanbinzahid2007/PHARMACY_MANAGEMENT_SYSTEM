@@ -1,0 +1,2571 @@
+import javafx.application.Application;
+import javafx.application.Platform;
+import javafx.beans.property.*;
+import javafx.collections.*;
+import javafx.collections.transformation.FilteredList;
+import javafx.geometry.*;
+import javafx.scene.Node;
+import javafx.scene.Scene;
+import javafx.scene.control.*;
+import javafx.scene.control.cell.PropertyValueFactory;
+import javafx.scene.effect.DropShadow;
+import javafx.scene.layout.*;
+import javafx.scene.paint.*;
+import javafx.scene.shape.*;
+import javafx.scene.text.*;
+import javafx.stage.Stage;
+import javafx.animation.*;
+import javafx.util.Duration;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
+
+public class PharmacyManagementSystem extends Application {
+
+    // ─────────────────────────────────────────────────
+    //  DESIGN TOKENS  (Slate-Grey + Emerald palette)
+    // ─────────────────────────────────────────────────
+    static final String C_CANVAS       = "#F0F4FA";
+    static final String C_SIDEBAR      = "#1E2736";
+    static final String C_SIDEBAR_HOV  = "#263145";
+    static final String C_SIDEBAR_ACT  = "#172032";
+    static final String C_EMERALD      = "#10B981";
+    static final String C_EMERALD_DRK  = "#059669";
+    static final String C_EMERALD_LT   = "#D1FAE5";
+    static final String C_WHITE        = "#FFFFFF";
+    static final String C_TEXT_H       = "#111827";
+    static final String C_TEXT_B       = "#374151";
+    static final String C_TEXT_M       = "#6B7280";
+    static final String C_TEXT_L       = "#9CA3AF";
+    static final String C_BORDER       = "#E5E7EB";
+    static final String C_GOLD         = "#F59E0B";
+    static final String C_GOLD_LT      = "#FEF3C7";
+    static final String C_RED          = "#EF4444";
+    static final String C_RED_LT       = "#FEE2E2";
+    static final String C_BLUE         = "#3B82F6";
+    static final String C_BLUE_LT      = "#DBEAFE";
+    static final String C_PURPLE       = "#8B5CF6";
+    static final String C_PURPLE_LT    = "#EDE9FE";
+
+    // ─────────────────────────────────────────────────
+    //  DATA MODEL — MEDICINE
+    // ─────────────────────────────────────────────────
+    public static class Medicine {
+        private final StringProperty  id          = new SimpleStringProperty();
+        private final StringProperty  name        = new SimpleStringProperty();
+        private final StringProperty  category    = new SimpleStringProperty();
+        private final IntegerProperty quantity    = new SimpleIntegerProperty();
+        private final DoubleProperty  price       = new SimpleDoubleProperty();
+        private final StringProperty  expiry      = new SimpleStringProperty();
+        private final StringProperty  supplier    = new SimpleStringProperty();
+        private final StringProperty  status      = new SimpleStringProperty();
+
+        public Medicine(String id, String name, String cat, int qty,
+                        double price, String expiry, String supplier) {
+            this.id.set(id); this.name.set(name); this.category.set(cat);
+            this.quantity.set(qty); this.price.set(price);
+            this.expiry.set(expiry); this.supplier.set(supplier);
+            this.status.set(computeStatus(qty, expiry));
+        }
+
+        private static String computeStatus(int qty, String expiry) {
+            try {
+                LocalDate exp = LocalDate.parse(expiry, DateTimeFormatter.ofPattern("yyyy-MM-dd"));
+                long days = ChronoUnit.DAYS.between(LocalDate.now(), exp);
+                if (days < 0)  return "Expired";
+                if (days <= 30) return "Expiring";
+            } catch (Exception ignored) {}
+            if (qty < 10) return "Low Stock";
+            return "In Stock";
+        }
+
+        public String  getId()          { return id.get(); }
+        public String  getName()        { return name.get(); }
+        public void    setName(String v){ name.set(v); }
+        public StringProperty nameProperty() { return name; }
+        public String  getCategory()    { return category.get(); }
+        public void    setCategory(String v) { category.set(v); }
+        public StringProperty categoryProperty() { return category; }
+        public int     getQuantity()    { return quantity.get(); }
+        public void    setQuantity(int v){ quantity.set(v); refreshStatus(); }
+        public IntegerProperty quantityProperty() { return quantity; }
+        public double  getPrice()       { return price.get(); }
+        public void    setPrice(double v){ price.set(v); }
+        public DoubleProperty priceProperty() { return price; }
+        public String  getExpiry()      { return expiry.get(); }
+        public void    setExpiry(String v){ expiry.set(v); refreshStatus(); }
+        public StringProperty expiryProperty() { return expiry; }
+        public String  getSupplier()    { return supplier.get(); }
+        public void    setSupplier(String v){ supplier.set(v); }
+        public StringProperty supplierProperty() { return supplier; }
+        public String  getStatus()      { return status.get(); }
+        public StringProperty statusProperty() { return status; }
+        private void refreshStatus() { status.set(computeStatus(quantity.get(), expiry.get())); }
+
+        public StringProperty idProperty() { return id; }
+    }
+
+    // ─────────────────────────────────────────────────
+    //  DATA MODEL — CUSTOMER
+    // ─────────────────────────────────────────────────
+    public static class Customer {
+        private final StringProperty  id          = new SimpleStringProperty();
+        private final StringProperty  name        = new SimpleStringProperty();
+        private final StringProperty  phone       = new SimpleStringProperty();
+        private final StringProperty  email       = new SimpleStringProperty();
+        private final IntegerProperty totalOrders = new SimpleIntegerProperty();
+        private final DoubleProperty  totalSpent  = new SimpleDoubleProperty();
+        private final StringProperty  status      = new SimpleStringProperty();
+
+        public Customer(String id, String name, String phone, String email,
+                         int totalOrders, double totalSpent, String status) {
+            this.id.set(id); this.name.set(name); this.phone.set(phone); this.email.set(email);
+            this.totalOrders.set(totalOrders); this.totalSpent.set(totalSpent); this.status.set(status);
+        }
+
+        public String getId()             { return id.get(); }
+        public StringProperty idProperty(){ return id; }
+        public String getName()           { return name.get(); }
+        public void setName(String v)     { name.set(v); }
+        public StringProperty nameProperty() { return name; }
+        public String getPhone()          { return phone.get(); }
+        public void setPhone(String v)    { phone.set(v); }
+        public StringProperty phoneProperty() { return phone; }
+        public String getEmail()          { return email.get(); }
+        public void setEmail(String v)    { email.set(v); }
+        public StringProperty emailProperty() { return email; }
+        public int getTotalOrders()       { return totalOrders.get(); }
+        public void setTotalOrders(int v) { totalOrders.set(v); }
+        public IntegerProperty totalOrdersProperty() { return totalOrders; }
+        public double getTotalSpent()     { return totalSpent.get(); }
+        public void setTotalSpent(double v) { totalSpent.set(v); }
+        public DoubleProperty totalSpentProperty() { return totalSpent; }
+        public String getStatus()         { return status.get(); }
+        public void setStatus(String v)   { status.set(v); }
+        public StringProperty statusProperty() { return status; }
+    }
+
+    // ─────────────────────────────────────────────────
+    //  DATA MODEL — SALE
+    // ─────────────────────────────────────────────────
+    public static class Sale {
+        private final StringProperty id       = new SimpleStringProperty();
+        private final StringProperty date     = new SimpleStringProperty();
+        private final StringProperty customer = new SimpleStringProperty();
+        private final StringProperty medicine = new SimpleStringProperty();
+        private final IntegerProperty quantity = new SimpleIntegerProperty();
+        private final DoubleProperty unitPrice = new SimpleDoubleProperty();
+        private final DoubleProperty total     = new SimpleDoubleProperty();
+        private final StringProperty payment   = new SimpleStringProperty();
+        private final StringProperty status    = new SimpleStringProperty();
+
+        public Sale(String id, String date, String customer, String medicine,
+                     int qty, double unitPrice, String payment, String status) {
+            this.id.set(id); this.date.set(date); this.customer.set(customer); this.medicine.set(medicine);
+            this.quantity.set(qty); this.unitPrice.set(unitPrice); this.total.set(qty * unitPrice);
+            this.payment.set(payment); this.status.set(status);
+        }
+
+        public String getId()         { return id.get(); }
+        public StringProperty idProperty() { return id; }
+        public String getDate()       { return date.get(); }
+        public StringProperty dateProperty() { return date; }
+        public String getCustomer()   { return customer.get(); }
+        public StringProperty customerProperty() { return customer; }
+        public String getMedicine()   { return medicine.get(); }
+        public StringProperty medicineProperty() { return medicine; }
+        public int getQuantity()      { return quantity.get(); }
+        public IntegerProperty quantityProperty() { return quantity; }
+        public double getUnitPrice()  { return unitPrice.get(); }
+        public DoubleProperty unitPriceProperty() { return unitPrice; }
+        public double getTotal()      { return total.get(); }
+        public DoubleProperty totalProperty() { return total; }
+        public String getPayment()    { return payment.get(); }
+        public StringProperty paymentProperty() { return payment; }
+        public String getStatus()     { return status.get(); }
+        public void setStatus(String v) { status.set(v); }
+        public StringProperty statusProperty() { return status; }
+    }
+
+    // ─────────────────────────────────────────────────
+    //  IN-MEMORY DATA STORE (Singleton)
+    // ─────────────────────────────────────────────────
+    static final ObservableList<Medicine> MEDICINES = FXCollections.observableArrayList();
+
+    static {
+        MEDICINES.addAll(
+            new Medicine("M001","Paracetamol 500mg",   "Analgesic",       450, 9.50,  "2026-12-31", "PharmaCore Ltd"),
+            new Medicine("M002","Amoxicillin 250mg",   "Antibiotic",      120, 28.00, "2025-11-15", "MediSupply Inc"),
+            new Medicine("M003","Omeprazole 20mg",     "Antacid",         200, 15.75, "2026-08-20", "HealthPlus Co"),
+            new Medicine("M004","Cetirizine 10mg",     "Antihistamine",     7, 11.00, "2025-07-10", "AllerMed Group"),
+            new Medicine("M005","Metformin 500mg",     "Antidiabetic",    310, 22.50, "2026-03-25", "DiaCare Pharma"),
+            new Medicine("M006","Ibuprofen 400mg",     "Analgesic",        14, 13.00, "2025-06-30", "PharmaCore Ltd"),
+            new Medicine("M007","Losartan 50mg",       "Antihypertensive", 88, 31.00, "2027-01-10", "CardioMed Inc"),
+            new Medicine("M008","Vitamin C 1000mg",    "Supplement",      500,  6.00, "2027-06-30", "NutriCare Ltd"),
+            new Medicine("M009","Azithromycin 500mg",  "Antibiotic",       55, 62.00, "2025-06-18", "MediSupply Inc"),
+            new Medicine("M010","Aspirin 75mg",        "Analgesic",       420,  7.50, "2026-09-15", "PharmaCore Ltd"),
+            new Medicine("M011","Atorvastatin 10mg",   "Antilipemic",     145, 38.00, "2026-11-30", "CardioMed Inc"),
+            new Medicine("M012","Salbutamol Inhaler",  "Bronchodilator",   33, 85.00, "2026-04-20", "BreathEasy Co"),
+            new Medicine("M013","Diclofenac 50mg",     "Anti-inflammatory",60, 18.50, "2026-07-15", "PharmaCore Ltd"),
+            new Medicine("M014","Metronidazole 400mg", "Antibiotic",       90, 14.00, "2025-12-10", "MediSupply Inc"),
+            new Medicine("M015","Amlodipine 5mg",      "Antihypertensive", 175, 26.00, "2027-02-28", "CardioMed Inc")
+        );
+    }
+
+    static final ObservableList<Customer> CUSTOMERS = FXCollections.observableArrayList();
+
+    static {
+        CUSTOMERS.addAll(
+            new Customer("C001","Ayesha Khan",  "0300-1234567","ayesha.khan@example.com",   12, 4520.00, "Active"),
+            new Customer("C002","Bilal Ahmed",  "0321-7654321","bilal.ahmed@example.com",     5,  980.50, "Active"),
+            new Customer("C003","Sana Tariq",   "0333-9988776","sana.tariq@example.com",     28,15230.00, "VIP"),
+            new Customer("C004","Usman Riaz",   "0345-1122334","usman.riaz@example.com",      2,  210.00, "Inactive"),
+            new Customer("C005","Hira Malik",   "0312-5566778","hira.malik@example.com",      9, 3110.75, "Active")
+        );
+    }
+
+    static final ObservableList<Sale> SALES = FXCollections.observableArrayList();
+
+    static {
+        SALES.addAll(
+            new Sale("S001","2026-06-01","Ayesha Khan","Paracetamol 500mg",10, 9.50, "Cash","Completed"),
+            new Sale("S002","2026-06-03","Sana Tariq",  "Atorvastatin 10mg", 3,38.00, "Card","Completed"),
+            new Sale("S003","2026-06-05","Bilal Ahmed", "Cetirizine 10mg",   2,11.00, "Cash","Completed"),
+            new Sale("S004","2026-06-10","Hira Malik",  "Salbutamol Inhaler",1,85.00, "Card","Completed"),
+            new Sale("S005","2026-06-15","Usman Riaz",  "Aspirin 75mg",      5, 7.50, "Cash","Refunded")
+        );
+    }
+
+    // ─────────────────────────────────────────────────
+    //  AUTH (in-memory)
+    // ─────────────────────────────────────────────────
+    static final Map<String, String> USERS = Map.of(
+        "admin",      "admin123",
+        "pharmacist", "pharma2025",
+        "areeb",      "areeb123"
+    );
+
+    // ─────────────────────────────────────────────────
+    //  APP STATE
+    // ─────────────────────────────────────────────────
+    private Stage stage;
+    private String loggedInUser = "";
+    private String currentPage = "DASHBOARD";
+    private Button[] navButtons;
+    private ScrollPane mainScroll;
+
+    // ─────────────────────────────────────────────────
+    //  ENTRY POINT
+    // ─────────────────────────────────────────────────
+    public static void main(String[] args) { launch(args); }
+
+    @Override
+    public void start(Stage primaryStage) {
+        this.stage = primaryStage;
+        stage.setTitle("PharmaX  ·  Pharmacy Management System");
+        stage.setMinWidth(1100);
+        stage.setMinHeight(700);
+        showLogin();
+        stage.show();
+    }
+
+    // ═════════════════════════════════════════════════
+    //  SCREEN 1 — LOGIN
+    // ═════════════════════════════════════════════════
+    private void showLogin() {
+        StackPane root = new StackPane();
+        root.setStyle("-fx-background-color: " + C_CANVAS + ";");
+
+        // ── Background decorative shapes ──
+        Pane deco = new Pane();
+        deco.setMouseTransparent(true);
+
+        Rectangle rect1 = new Rectangle(480, 480);
+        rect1.setFill(Color.web(C_EMERALD, 0.06));
+        rect1.setArcWidth(60); rect1.setArcHeight(60);
+        rect1.setRotate(30);
+        rect1.setLayoutX(-100); rect1.setLayoutY(-100);
+
+        Rectangle rect2 = new Rectangle(360, 360);
+        rect2.setFill(Color.web(C_BLUE, 0.05));
+        rect2.setArcWidth(60); rect2.setArcHeight(60);
+        rect2.setRotate(-20);
+        rect2.setLayoutX(800); rect2.setLayoutY(400);
+
+        Circle circ = new Circle(200, Color.web(C_EMERALD, 0.04));
+        circ.setCenterX(700); circ.setCenterY(80);
+
+        deco.getChildren().addAll(rect1, rect2, circ);
+
+        // ── Card ──
+        VBox card = new VBox(0);
+        card.setMaxWidth(420);
+        card.setMaxHeight(580);
+        card.setStyle(
+            "-fx-background-color: " + C_WHITE + ";" +
+            "-fx-background-radius: 20;" +
+            "-fx-effect: dropshadow(gaussian, rgba(0,0,0,0.12), 40, 0, 0, 8);"
+        );
+
+        // Top green stripe
+        Rectangle stripe = new Rectangle();
+        stripe.setHeight(6);
+        stripe.setFill(new LinearGradient(0,0,1,0,true, CycleMethod.NO_CYCLE,
+            new Stop(0, Color.web(C_EMERALD)),
+            new Stop(1, Color.web(C_BLUE))));
+        stripe.setArcWidth(20); stripe.setArcHeight(20);
+        stripe.widthProperty().bind(card.widthProperty());
+
+        // Content
+        VBox content = new VBox(0);
+        content.setPadding(new Insets(44, 48, 44, 48));
+
+        // Logo block
+        HBox logoRow = new HBox(10);
+        logoRow.setAlignment(Pos.CENTER_LEFT);
+        Rectangle logoMark = new Rectangle(36, 36);
+        logoMark.setFill(new LinearGradient(0,0,1,1,true,CycleMethod.NO_CYCLE,
+            new Stop(0, Color.web(C_EMERALD)), new Stop(1, Color.web(C_BLUE))));
+        logoMark.setArcWidth(10); logoMark.setArcHeight(10);
+
+        Label crossIcon = new Label("+");
+        crossIcon.setStyle("-fx-font-size:22px;-fx-font-weight:900;-fx-text-fill:white;");
+        StackPane logoStack = new StackPane(logoMark, crossIcon);
+
+        VBox brandBox = new VBox(1);
+        Label brandName = new Label("PharmaX");
+        brandName.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:22px;-fx-font-weight:700;" +
+                           "-fx-text-fill:" + C_TEXT_H + ";");
+        Label brandSub = new Label("Pharmacy Management System");
+        brandSub.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:11px;-fx-text-fill:" + C_TEXT_M + ";");
+        brandBox.getChildren().addAll(brandName, brandSub);
+        logoRow.getChildren().addAll(logoStack, brandBox);
+
+        Separator sep1 = new Separator();
+        sep1.setStyle("-fx-background-color:" + C_BORDER + ";");
+        VBox.setMargin(sep1, new Insets(28, 0, 28, 0));
+
+        Label welcomeLabel = new Label("Welcome back");
+        welcomeLabel.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:24px;-fx-font-weight:700;" +
+                              "-fx-text-fill:" + C_TEXT_H + ";");
+        Label signInSub = new Label("Sign in to access your dashboard");
+        signInSub.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:13px;-fx-text-fill:" + C_TEXT_M + ";");
+        VBox.setMargin(signInSub, new Insets(4, 0, 28, 0));
+
+        // Fields
+        Label userLabel = fieldLabel("Username");
+        TextField userField = loginTextField("e.g. admin");
+        VBox.setMargin(userField, new Insets(6, 0, 18, 0));
+
+        Label passLabel = fieldLabel("Password");
+        PasswordField passField = new PasswordField();
+        passField.setPromptText("Enter your password");
+        styleLoginField(passField);
+        VBox.setMargin(passField, new Insets(6, 0, 10, 0));
+
+        Label errorLabel = new Label();
+        errorLabel.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:12px;-fx-text-fill:" + C_RED + ";");
+        errorLabel.setVisible(false);
+        VBox.setMargin(errorLabel, new Insets(0, 0, 16, 0));
+
+        // Hint
+        Label hintLabel = new Label("Demo: admin / admin123");
+        hintLabel.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:11px;-fx-text-fill:" + C_TEXT_L + ";");
+        VBox.setMargin(hintLabel, new Insets(0, 0, 22, 0));
+
+        // Sign in button
+        Button signInBtn = new Button("Sign In");
+        signInBtn.setMaxWidth(Double.MAX_VALUE);
+        signInBtn.setPrefHeight(46);
+        signInBtn.setStyle(
+            "-fx-background-color: linear-gradient(to right, " + C_EMERALD + ", " + C_BLUE + ");" +
+            "-fx-text-fill: white;" +
+            "-fx-font-family: 'Segoe UI';" +
+            "-fx-font-size: 14px;" +
+            "-fx-font-weight: 700;" +
+            "-fx-background-radius: 10;" +
+            "-fx-cursor: hand;"
+        );
+        signInBtn.setOnMouseEntered(e ->
+            signInBtn.setStyle(signInBtn.getStyle().replace(C_EMERALD, C_EMERALD_DRK)));
+        signInBtn.setOnMouseExited(e ->
+            signInBtn.setStyle(signInBtn.getStyle().replace(C_EMERALD_DRK, C_EMERALD)));
+
+        Runnable doLogin = () -> {
+            String u = userField.getText().trim();
+            String p = passField.getText().trim();
+            if (u.isEmpty() || p.isEmpty()) {
+                errorLabel.setText("⚠  Please enter your username and password.");
+                errorLabel.setVisible(true); shakeNode(card); return;
+            }
+            if (USERS.containsKey(u.toLowerCase()) && USERS.get(u.toLowerCase()).equals(p)) {
+                loggedInUser = u;
+                errorLabel.setVisible(false);
+                currentPage = "DASHBOARD";
+                showDashboard();
+            } else {
+                errorLabel.setText("✕  Incorrect username or password. Please try again.");
+                errorLabel.setVisible(true);
+                passField.clear();
+                shakeNode(card);
+            }
+        };
+
+        signInBtn.setOnAction(e -> doLogin.run());
+        passField.setOnAction(e -> doLogin.run());
+        userField.setOnAction(e -> passField.requestFocus());
+
+        content.getChildren().addAll(
+            logoRow, sep1,
+            welcomeLabel, signInSub,
+            userLabel, userField,
+            passLabel, passField,
+            errorLabel, hintLabel,
+            signInBtn
+        );
+
+        card.getChildren().addAll(stripe, content);
+
+        // Fade-in
+        FadeTransition ft = new FadeTransition(Duration.millis(600), card);
+        ft.setFromValue(0); ft.setToValue(1); ft.play();
+        TranslateTransition tt = new TranslateTransition(Duration.millis(500), card);
+        tt.setFromY(20); tt.setToY(0); tt.play();
+
+        root.getChildren().addAll(deco, card);
+        Scene scene = new Scene(root, 1200, 780);
+        stage.setScene(scene);
+    }
+
+    // ═════════════════════════════════════════════════
+    //  SCREEN 2 — MAIN DASHBOARD
+    // ═════════════════════════════════════════════════
+    private void showDashboard() {
+        BorderPane root = new BorderPane();
+        root.setStyle("-fx-background-color:" + C_CANVAS + ";");
+
+        // ── Sidebar ──
+        VBox sidebar = buildSidebar(root);
+        root.setLeft(sidebar);
+
+        // ── Main content ──
+        mainScroll = new ScrollPane();
+        mainScroll.setFitToWidth(true);
+        mainScroll.setStyle("-fx-background:" + C_CANVAS + ";-fx-background-color:" + C_CANVAS + ";");
+        mainScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+
+        refreshMainContent();
+        root.setCenter(mainScroll);
+
+        Scene scene = new Scene(root, 1280, 800);
+        stage.setScene(scene);
+
+        // Fade in
+        FadeTransition ft = new FadeTransition(Duration.millis(400), root);
+        ft.setFromValue(0); ft.setToValue(1); ft.play();
+
+        // Expiry alert after 1.5s
+        PauseTransition pt = new PauseTransition(Duration.millis(1500));
+        pt.setOnFinished(e -> checkExpiryAlert());
+        pt.play();
+    }
+
+    /** Rebuilds and swaps in the body content for whichever page is currently active. */
+    private void refreshMainContent() {
+        mainScroll.setContent(buildMainContent());
+    }
+
+    /** Called by sidebar nav buttons to switch the active page without rebuilding the whole window. */
+    private void switchPage(String key) {
+        currentPage = key;
+        if (navButtons != null) {
+            for (Button b : navButtons) {
+                if (key.equals(b.getUserData())) setNavActive(b);
+                else setNavInactive(b);
+            }
+        }
+        refreshMainContent();
+    }
+
+    // ─────────────────────────────────────────────────
+    //  SIDEBAR
+    // ─────────────────────────────────────────────────
+    private VBox buildSidebar(BorderPane root) {
+        VBox sidebar = new VBox();
+        sidebar.setPrefWidth(240);
+        sidebar.setMinWidth(240);
+        sidebar.setMaxWidth(240);
+        sidebar.setStyle("-fx-background-color:" + C_SIDEBAR + ";");
+
+        // Brand
+        HBox brand = new HBox(12);
+        brand.setPadding(new Insets(28, 20, 28, 20));
+        brand.setAlignment(Pos.CENTER_LEFT);
+
+        Rectangle logoMark = new Rectangle(34, 34);
+        logoMark.setFill(new LinearGradient(0,0,1,1,true,CycleMethod.NO_CYCLE,
+            new Stop(0, Color.web(C_EMERALD)), new Stop(1, Color.web(C_BLUE))));
+        logoMark.setArcWidth(8); logoMark.setArcHeight(8);
+        Label crossIcon = new Label("+");
+        crossIcon.setStyle("-fx-font-size:20px;-fx-font-weight:900;-fx-text-fill:white;");
+        StackPane logoStack = new StackPane(logoMark, crossIcon);
+
+        VBox brandBox = new VBox(2);
+        Label bName = new Label("PharmaX");
+        bName.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:17px;-fx-font-weight:700;-fx-text-fill:white;");
+        Label bSub = new Label("Management System");
+        bSub.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:9px;-fx-text-fill:" + C_TEXT_L + ";");
+        brandBox.getChildren().addAll(bName, bSub);
+        brand.getChildren().addAll(logoStack, brandBox);
+
+        // Divider
+        Separator div = new Separator();
+        div.setStyle("-fx-background-color:#2D3748;");
+
+        // Nav section label
+        Label navLabel = new Label("NAVIGATION");
+        navLabel.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:10px;-fx-font-weight:700;" +
+                          "-fx-text-fill:#4B5563;-fx-padding:20 20 8 20;");
+
+        // Nav items
+        String[][] navItems = {
+            {"🏠", "Dashboard", "DASHBOARD"},
+            {"💊", "Medicines",  "MEDICINES"},
+            {"👥", "Customers",  "CUSTOMERS"},
+            {"🧾", "Sales",      "SALES"},
+            {"📊", "Reports",    "REPORTS"}
+        };
+
+        VBox navBox = new VBox(2);
+        navBox.setPadding(new Insets(0, 8, 0, 8));
+        Button[] navBtns = new Button[navItems.length];
+        for (int i = 0; i < navItems.length; i++) {
+            String icon = navItems[i][0];
+            String label = navItems[i][1];
+            String key   = navItems[i][2];
+            Button btn = buildNavButton(icon, label);
+            btn.setUserData(key);
+            btn.setOnAction(e -> switchPage(key));
+            navBtns[i] = btn;
+            navBox.getChildren().add(btn);
+        }
+        navButtons = navBtns;
+        // Highlight whichever page is currently active
+        for (Button b : navBtns) {
+            if (currentPage.equals(b.getUserData())) setNavActive(b);
+            else setNavInactive(b);
+        }
+
+        // ── User box ──
+        Region spacer = new Region();
+        VBox.setVgrow(spacer, Priority.ALWAYS);
+
+        HBox userBox = new HBox(12);
+        userBox.setPadding(new Insets(16, 20, 24, 20));
+        userBox.setAlignment(Pos.CENTER_LEFT);
+        userBox.setStyle("-fx-border-color:#2D3748;-fx-border-width:1 0 0 0;");
+
+        StackPane avatar = new StackPane();
+        Circle avatarCircle = new Circle(18, Color.web(C_EMERALD));
+        Label avatarLetter = new Label(loggedInUser.substring(0,1).toUpperCase());
+        avatarLetter.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:14px;-fx-font-weight:700;-fx-text-fill:white;");
+        avatar.getChildren().addAll(avatarCircle, avatarLetter);
+
+        VBox userInfo = new VBox(2);
+        Label uName = new Label(loggedInUser);
+        uName.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:13px;-fx-font-weight:600;-fx-text-fill:white;");
+        Label uRole = new Label("Administrator");
+        uRole.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:10px;-fx-text-fill:" + C_TEXT_L + ";");
+        userInfo.getChildren().addAll(uName, uRole);
+
+        Button logoutBtn = new Button("↩");
+        logoutBtn.setStyle(
+            "-fx-background-color:transparent;-fx-text-fill:" + C_TEXT_L + ";" +
+            "-fx-font-size:16px;-fx-cursor:hand;-fx-padding:4 8;"
+        );
+        logoutBtn.setTooltip(new Tooltip("Sign out"));
+        logoutBtn.setOnMouseEntered(e -> logoutBtn.setStyle(logoutBtn.getStyle().replace(C_TEXT_L, "white")));
+        logoutBtn.setOnMouseExited(e -> logoutBtn.setStyle(logoutBtn.getStyle().replace("white", C_TEXT_L)));
+        logoutBtn.setOnAction(e -> showLogin());
+
+        Region btnSpacer = new Region();
+        HBox.setHgrow(btnSpacer, Priority.ALWAYS);
+        userBox.getChildren().addAll(avatar, userInfo, btnSpacer, logoutBtn);
+
+        sidebar.getChildren().addAll(brand, div, navLabel, navBox, spacer, userBox);
+        return sidebar;
+    }
+
+    private Button buildNavButton(String icon, String label) {
+        Button btn = new Button(icon + "   " + label);
+        btn.setMaxWidth(Double.MAX_VALUE);
+        btn.setAlignment(Pos.CENTER_LEFT);
+        btn.setPadding(new Insets(12, 16, 12, 16));
+        btn.setStyle(
+            "-fx-background-color:transparent;" +
+            "-fx-text-fill:#9CA3AF;" +
+            "-fx-font-family:'Segoe UI';" +
+            "-fx-font-size:13px;" +
+            "-fx-background-radius:10;" +
+            "-fx-cursor:hand;"
+        );
+        btn.setOnMouseEntered(e -> {
+            if (!btn.getStyle().contains(C_EMERALD))
+                btn.setStyle(btn.getStyle().replace("transparent", C_SIDEBAR_HOV)
+                                          .replace("#9CA3AF", "white"));
+        });
+        btn.setOnMouseExited(e -> {
+            if (!btn.getStyle().contains(C_EMERALD))
+                btn.setStyle(btn.getStyle().replace(C_SIDEBAR_HOV, "transparent")
+                                          .replace("white", "#9CA3AF"));
+        });
+        return btn;
+    }
+
+    private void setNavActive(Button btn) {
+        btn.setStyle(
+            "-fx-background-color:" + C_SIDEBAR_ACT + ";" +
+            "-fx-text-fill:white;" +
+            "-fx-font-family:'Segoe UI';" +
+            "-fx-font-size:13px;" +
+            "-fx-font-weight:600;" +
+            "-fx-background-radius:10;" +
+            "-fx-cursor:hand;" +
+            "-fx-border-color:" + C_EMERALD + ";" +
+            "-fx-border-width:0 0 0 3;" +
+            "-fx-border-radius:10;"
+        );
+    }
+
+    private void setNavInactive(Button btn) {
+        btn.setStyle(
+            "-fx-background-color:transparent;" +
+            "-fx-text-fill:#9CA3AF;" +
+            "-fx-font-family:'Segoe UI';" +
+            "-fx-font-size:13px;" +
+            "-fx-background-radius:10;" +
+            "-fx-cursor:hand;"
+        );
+    }
+
+    // ─────────────────────────────────────────────────
+    //  MAIN CONTENT ROUTER
+    // ─────────────────────────────────────────────────
+    private VBox buildMainContent() {
+        VBox content = new VBox(0);
+        content.setStyle("-fx-background-color:" + C_CANVAS + ";");
+
+        String title, subtitle;
+        switch (currentPage) {
+            case "MEDICINES":
+                title = "Medicine Inventory";
+                subtitle = "Manage your pharmacy stock, track expiry dates, and monitor inventory levels.";
+                break;
+            case "CUSTOMERS":
+                title = "Customers";
+                subtitle = "View, search, and manage your registered customers.";
+                break;
+            case "SALES":
+                title = "Sales";
+                subtitle = "Record new transactions and review sales history.";
+                break;
+            case "REPORTS":
+                title = "Reports";
+                subtitle = "Analytics and insights across inventory, sales and customers.";
+                break;
+            default:
+                title = "Dashboard";
+                subtitle = "An overview of your pharmacy's day-to-day operations.";
+        }
+
+        HBox topBar = buildTopBar(title, subtitle);
+        content.getChildren().add(topBar);
+
+        Node body;
+        switch (currentPage) {
+            case "MEDICINES": body = buildMedicinesBody(); break;
+            case "CUSTOMERS": body = buildCustomersBody(); break;
+            case "SALES":     body = buildSalesBody();     break;
+            case "REPORTS":   body = buildReportsBody();   break;
+            default:          body = buildDashboardBody();
+        }
+        content.getChildren().add(body);
+
+        return content;
+    }
+
+    // ─────────────────────────────────────────────────
+    //  TOP BAR
+    // ─────────────────────────────────────────────────
+    private HBox buildTopBar(String title, String subtitle) {
+        HBox topBar = new HBox();
+        topBar.setPadding(new Insets(20, 28, 16, 28));
+        topBar.setAlignment(Pos.CENTER_LEFT);
+        topBar.setStyle(
+            "-fx-background-color:" + C_WHITE + ";" +
+            "-fx-border-color:" + C_BORDER + ";" +
+            "-fx-border-width:0 0 1 0;"
+        );
+
+        VBox titleBox = new VBox(2);
+        Label pageTitle = new Label(title);
+        pageTitle.setStyle(
+            "-fx-font-family:'Segoe UI';-fx-font-size:20px;-fx-font-weight:700;-fx-text-fill:" + C_TEXT_H + ";"
+        );
+        Label pageSub = new Label(subtitle);
+        pageSub.setStyle(
+            "-fx-font-family:'Segoe UI';-fx-font-size:12px;-fx-text-fill:" + C_TEXT_M + ";"
+        );
+        titleBox.getChildren().addAll(pageTitle, pageSub);
+
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+
+        // Date badge
+        String today = LocalDate.now().format(DateTimeFormatter.ofPattern("dd MMM yyyy"));
+        Label dateBadge = new Label("📅  " + today);
+        dateBadge.setStyle(
+            "-fx-background-color:" + C_EMERALD_LT + ";" +
+            "-fx-text-fill:" + C_EMERALD_DRK + ";" +
+            "-fx-font-family:'Segoe UI';" +
+            "-fx-font-size:12px;" +
+            "-fx-font-weight:600;" +
+            "-fx-background-radius:20;" +
+            "-fx-padding:6 14;"
+        );
+
+        topBar.getChildren().addAll(titleBox, spacer, dateBadge);
+        return topBar;
+    }
+
+    // ═════════════════════════════════════════════════
+    //  PAGE — DASHBOARD (overview)
+    // ═════════════════════════════════════════════════
+    private VBox buildDashboardBody() {
+        VBox body = new VBox(0);
+
+        HBox kpiRow = buildKpiRow();
+        VBox.setMargin(kpiRow, new Insets(24, 28, 0, 28));
+        body.getChildren().add(kpiRow);
+
+        HBox lower = new HBox(20);
+        lower.setPadding(new Insets(24, 28, 28, 28));
+
+        VBox alertsCard = buildAlertsCard();
+        HBox.setHgrow(alertsCard, Priority.ALWAYS);
+
+        VBox quickStatsCard = buildQuickStatsCard();
+        quickStatsCard.setPrefWidth(320);
+        quickStatsCard.setMinWidth(300);
+        quickStatsCard.setMaxWidth(340);
+
+        lower.getChildren().addAll(alertsCard, quickStatsCard);
+        body.getChildren().add(lower);
+
+        return body;
+    }
+
+    private VBox buildAlertsCard() {
+        VBox card = new VBox(0);
+        card.setStyle(
+            "-fx-background-color:" + C_WHITE + ";" +
+            "-fx-background-radius:14;" +
+            "-fx-effect:dropshadow(gaussian,rgba(0,0,0,0.07),16,0,0,3);"
+        );
+
+        HBox header = new HBox();
+        header.setPadding(new Insets(18, 20, 16, 20));
+        header.setStyle("-fx-border-color:" + C_BORDER + ";-fx-border-width:0 0 1 0;");
+        Label titleLbl = new Label("Stock Alerts");
+        titleLbl.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:15px;-fx-font-weight:700;-fx-text-fill:" + C_TEXT_H + ";");
+        header.getChildren().add(titleLbl);
+
+        VBox rows = new VBox(10);
+        rows.setPadding(new Insets(16, 20, 20, 20));
+
+        List<Medicine> flagged = MEDICINES.stream()
+            .filter(m -> !m.getStatus().equals("In Stock"))
+            .sorted(Comparator.comparing(Medicine::getStatus))
+            .collect(Collectors.toList());
+
+        if (flagged.isEmpty()) {
+            Label none = new Label("All medicines are sufficiently stocked and within expiry.");
+            none.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:12px;-fx-text-fill:" + C_TEXT_M + ";");
+            rows.getChildren().add(none);
+        } else {
+            for (Medicine m : flagged) {
+                HBox row = new HBox(10);
+                row.setAlignment(Pos.CENTER_LEFT);
+                row.setPadding(new Insets(8, 0, 8, 0));
+                row.setStyle("-fx-border-color:" + C_BORDER + ";-fx-border-width:0 0 1 0;");
+
+                VBox info = new VBox(2);
+                Label nameLbl = new Label(m.getName());
+                nameLbl.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:12px;-fx-font-weight:600;-fx-text-fill:" + C_TEXT_B + ";");
+                Label detailLbl = new Label(m.getCategory() + "  ·  Qty: " + m.getQuantity() + "  ·  Exp: " + m.getExpiry());
+                detailLbl.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:10px;-fx-text-fill:" + C_TEXT_M + ";");
+                info.getChildren().addAll(nameLbl, detailLbl);
+
+                Region sp = new Region();
+                HBox.setHgrow(sp, Priority.ALWAYS);
+
+                String[] s = statusStyle(m.getStatus());
+                Label badge = new Label(m.getStatus());
+                badge.setStyle(
+                    "-fx-background-color:" + s[0] + ";" +
+                    "-fx-text-fill:" + s[1] + ";" +
+                    "-fx-font-family:'Segoe UI';" +
+                    "-fx-font-size:10px;" +
+                    "-fx-font-weight:700;" +
+                    "-fx-background-radius:20;" +
+                    "-fx-padding:3 10;"
+                );
+
+                row.getChildren().addAll(info, sp, badge);
+                rows.getChildren().add(row);
+            }
+        }
+
+        card.getChildren().addAll(header, rows);
+        return card;
+    }
+
+    private VBox buildQuickStatsCard() {
+        VBox card = new VBox(0);
+        card.setStyle(
+            "-fx-background-color:" + C_WHITE + ";" +
+            "-fx-background-radius:14;" +
+            "-fx-effect:dropshadow(gaussian,rgba(0,0,0,0.07),16,0,0,3);"
+        );
+
+        HBox header = new HBox();
+        header.setPadding(new Insets(18, 20, 16, 20));
+        header.setStyle("-fx-border-color:" + C_BORDER + ";-fx-border-width:0 0 1 0;");
+        Label titleLbl = new Label("Quick Stats");
+        titleLbl.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:15px;-fx-font-weight:700;-fx-text-fill:" + C_TEXT_H + ";");
+        header.getChildren().add(titleLbl);
+
+        VBox rows = new VBox(14);
+        rows.setPadding(new Insets(18, 20, 20, 20));
+
+        double revenue = SALES.stream().filter(s -> !s.getStatus().equals("Refunded")).mapToDouble(Sale::getTotal).sum();
+
+        rows.getChildren().addAll(
+            quickStatRow("Total Customers", String.valueOf(CUSTOMERS.size())),
+            quickStatRow("Total Sales", String.valueOf(SALES.size())),
+            quickStatRow("Total Revenue", String.format("Rs %.0f", revenue)),
+            quickStatRow("Categories Tracked", String.valueOf(MEDICINES.stream().map(Medicine::getCategory).distinct().count())),
+            quickStatRow("Suppliers", String.valueOf(MEDICINES.stream().map(Medicine::getSupplier).distinct().count()))
+        );
+
+        card.getChildren().addAll(header, rows);
+        return card;
+    }
+
+    private HBox quickStatRow(String label, String value) {
+        HBox row = new HBox();
+        row.setAlignment(Pos.CENTER_LEFT);
+        Label l = new Label(label);
+        l.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:12px;-fx-text-fill:" + C_TEXT_M + ";");
+        Region sp = new Region();
+        HBox.setHgrow(sp, Priority.ALWAYS);
+        Label v = new Label(value);
+        v.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:13px;-fx-font-weight:700;-fx-text-fill:" + C_TEXT_H + ";");
+        row.getChildren().addAll(l, sp, v);
+        return row;
+    }
+
+    // ═════════════════════════════════════════════════
+    //  PAGE — MEDICINES
+    // ═════════════════════════════════════════════════
+    private VBox buildMedicinesBody() {
+        VBox body = new VBox(0);
+
+        HBox kpiRow = buildKpiRow();
+        VBox.setMargin(kpiRow, new Insets(24, 28, 0, 28));
+        body.getChildren().add(kpiRow);
+
+        HBox lowerSection = new HBox(20);
+        lowerSection.setPadding(new Insets(24, 28, 28, 28));
+
+        VBox tableSection = buildTableSection();
+        HBox.setHgrow(tableSection, Priority.ALWAYS);
+
+        VBox formSection = buildAddMedicineForm();
+        formSection.setPrefWidth(320);
+        formSection.setMinWidth(300);
+        formSection.setMaxWidth(340);
+
+        lowerSection.getChildren().addAll(tableSection, formSection);
+        body.getChildren().add(lowerSection);
+
+        return body;
+    }
+
+    // ─────────────────────────────────────────────────
+    //  KPI CARDS (Medicines)
+    // ─────────────────────────────────────────────────
+    private HBox buildKpiRow() {
+        long total     = MEDICINES.size();
+        long inStock   = MEDICINES.stream().filter(m -> m.getStatus().equals("In Stock")).count();
+        long expiring  = MEDICINES.stream().filter(m -> m.getStatus().equals("Expiring")).count();
+        long expired   = MEDICINES.stream().filter(m -> m.getStatus().equals("Expired")).count();
+        long lowStock  = MEDICINES.stream().filter(m -> m.getStatus().equals("Low Stock")).count();
+        double totalVal= MEDICINES.stream().mapToDouble(m -> m.getPrice() * m.getQuantity()).sum();
+
+        HBox row = new HBox(16);
+        row.getChildren().addAll(
+            kpiCard("Total Medicines", String.valueOf(total),   "SKUs in inventory",       C_BLUE,   C_BLUE_LT,   "💊"),
+            kpiCard("In Stock",        String.valueOf(inStock),  "Ready to dispense",       C_EMERALD, C_EMERALD_LT,"✅"),
+            kpiCard("Expiring Soon",   String.valueOf(expiring), "Within 30 days",          C_GOLD,   C_GOLD_LT,   "⏳"),
+            kpiCard("Expired / Low",   (expired+lowStock)+"",   "Needs attention",          C_RED,    C_RED_LT,    "⚠"),
+            kpiCard("Stock Value",     String.format("Rs %.0f",totalVal),"Current worth",   C_PURPLE, C_PURPLE_LT, "📦")
+        );
+        for (Node n : row.getChildren()) HBox.setHgrow(n, Priority.ALWAYS);
+        return row;
+    }
+
+    private VBox kpiCard(String title, String value, String sub, String color, String bgColor, String icon) {
+        VBox card = new VBox(10);
+        card.setPadding(new Insets(0));
+        card.setStyle(
+            "-fx-background-color:" + C_WHITE + ";" +
+            "-fx-background-radius:14;" +
+            "-fx-effect:dropshadow(gaussian,rgba(0,0,0,0.07),16,0,0,3);"
+        );
+
+        // Top color stripe
+        Rectangle stripe = new Rectangle();
+        stripe.setHeight(4);
+        stripe.setFill(Color.web(color));
+        stripe.setArcWidth(14); stripe.setArcHeight(14);
+        stripe.widthProperty().bind(card.widthProperty());
+
+        VBox inner = new VBox(6);
+        inner.setPadding(new Insets(14, 18, 16, 18));
+
+        HBox topRow = new HBox();
+        topRow.setAlignment(Pos.CENTER_LEFT);
+        Label iconLbl = new Label(icon);
+        iconLbl.setStyle("-fx-font-size:18px;");
+        StackPane iconBg = new StackPane(iconLbl);
+        iconBg.setStyle(
+            "-fx-background-color:" + bgColor + ";" +
+            "-fx-background-radius:8;" +
+            "-fx-padding:6 8;"
+        );
+        topRow.getChildren().add(iconBg);
+
+        Label valLbl = new Label(value);
+        valLbl.setStyle(
+            "-fx-font-family:'Segoe UI';-fx-font-size:28px;-fx-font-weight:700;-fx-text-fill:" + color + ";"
+        );
+
+        Label titleLbl = new Label(title);
+        titleLbl.setStyle(
+            "-fx-font-family:'Segoe UI';-fx-font-size:12px;-fx-font-weight:600;-fx-text-fill:" + C_TEXT_B + ";"
+        );
+
+        Label subLbl = new Label(sub);
+        subLbl.setStyle(
+            "-fx-font-family:'Segoe UI';-fx-font-size:10px;-fx-text-fill:" + C_TEXT_L + ";"
+        );
+
+        inner.getChildren().addAll(topRow, valLbl, titleLbl, subLbl);
+        card.getChildren().addAll(stripe, inner);
+        return card;
+    }
+
+    // ─────────────────────────────────────────────────
+    //  TABLE SECTION (Medicines)
+    // ─────────────────────────────────────────────────
+    private VBox buildTableSection() {
+        VBox section = new VBox(0);
+        section.setStyle(
+            "-fx-background-color:" + C_WHITE + ";" +
+            "-fx-background-radius:14;" +
+            "-fx-effect:dropshadow(gaussian,rgba(0,0,0,0.07),16,0,0,3);"
+        );
+
+        // ── Section header ──
+        HBox header = new HBox(12);
+        header.setPadding(new Insets(18, 20, 16, 20));
+        header.setAlignment(Pos.CENTER_LEFT);
+        header.setStyle("-fx-border-color:" + C_BORDER + ";-fx-border-width:0 0 1 0;");
+
+        Label titleLbl = new Label("Medicine Inventory");
+        titleLbl.setStyle(
+            "-fx-font-family:'Segoe UI';-fx-font-size:15px;-fx-font-weight:700;-fx-text-fill:" + C_TEXT_H + ";"
+        );
+
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+
+        // Search field
+        TextField searchField = new TextField();
+        searchField.setPromptText("🔍  Search by name, category, supplier...");
+        searchField.setPrefWidth(280);
+        searchField.setPrefHeight(36);
+        searchField.setStyle(
+            "-fx-background-color:" + C_CANVAS + ";" +
+            "-fx-background-radius:8;" +
+            "-fx-border-color:" + C_BORDER + ";" +
+            "-fx-border-radius:8;" +
+            "-fx-border-width:1;" +
+            "-fx-font-family:'Segoe UI';" +
+            "-fx-font-size:12px;" +
+            "-fx-text-fill:" + C_TEXT_B + ";" +
+            "-fx-padding:0 12;"
+        );
+
+        // Category filter
+        ComboBox<String> catFilter = new ComboBox<>();
+        catFilter.getItems().add("All Categories");
+        MEDICINES.stream().map(Medicine::getCategory).distinct().sorted()
+                          .forEach(catFilter.getItems()::add);
+        catFilter.setValue("All Categories");
+        catFilter.setPrefHeight(36);
+        catFilter.setStyle(
+            "-fx-background-color:" + C_CANVAS + ";" +
+            "-fx-background-radius:8;" +
+            "-fx-border-color:" + C_BORDER + ";" +
+            "-fx-border-radius:8;" +
+            "-fx-font-family:'Segoe UI';" +
+            "-fx-font-size:12px;"
+        );
+
+        header.getChildren().addAll(titleLbl, spacer, searchField, catFilter);
+
+        // ── Table ──
+        TableView<Medicine> table = buildTable();
+        VBox.setVgrow(table, Priority.ALWAYS);
+
+        // ── Filter logic ──
+        FilteredList<Medicine> filtered = new FilteredList<>(MEDICINES, p -> true);
+        table.setItems(filtered);
+
+        Runnable applyFilter = () -> {
+            String q   = searchField.getText().toLowerCase().trim();
+            String cat = catFilter.getValue();
+            filtered.setPredicate(m -> {
+                boolean matchesQ = q.isEmpty()
+                    || m.getName().toLowerCase().contains(q)
+                    || m.getCategory().toLowerCase().contains(q)
+                    || m.getSupplier().toLowerCase().contains(q)
+                    || m.getId().toLowerCase().contains(q);
+                boolean matchesCat = "All Categories".equals(cat) || m.getCategory().equals(cat);
+                return matchesQ && matchesCat;
+            });
+        };
+        searchField.textProperty().addListener((o, ov, nv) -> applyFilter.run());
+        catFilter.valueProperty().addListener((o, ov, nv) -> applyFilter.run());
+
+        // ── Footer row count ──
+        HBox footer = new HBox();
+        footer.setPadding(new Insets(10, 20, 12, 20));
+        footer.setStyle("-fx-border-color:" + C_BORDER + ";-fx-border-width:1 0 0 0;");
+        Label countLbl = new Label();
+        countLbl.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:11px;-fx-text-fill:" + C_TEXT_M + ";");
+        filtered.addListener((ListChangeListener<Medicine>) c ->
+            countLbl.setText("Showing " + filtered.size() + " of " + MEDICINES.size() + " medicines"));
+        countLbl.setText("Showing " + filtered.size() + " of " + MEDICINES.size() + " medicines");
+        footer.getChildren().add(countLbl);
+
+        section.getChildren().addAll(header, table, footer);
+        return section;
+    }
+
+    // ─────────────────────────────────────────────────
+    //  TABLE (Medicines)
+    // ─────────────────────────────────────────────────
+    @SuppressWarnings("unchecked")
+    private TableView<Medicine> buildTable() {
+        TableView<Medicine> table = new TableView<>();
+        table.setStyle(
+            "-fx-background-color:transparent;" +
+            "-fx-table-cell-border-color:transparent;" +
+            "-fx-font-family:'Segoe UI';" +
+            "-fx-font-size:12px;"
+        );
+        table.setRowFactory(tv -> {
+            TableRow<Medicine> row = new TableRow<>() {
+                @Override protected void updateItem(Medicine item, boolean empty) {
+                    super.updateItem(item, empty);
+                    if (empty || item == null) { setStyle(""); return; }
+                    String bg = isSelected() ? "#EFF6FF" : (getIndex()%2==0 ? C_WHITE : C_CANVAS);
+                    setStyle("-fx-background-color:" + bg + ";");
+                }
+            };
+            row.selectedProperty().addListener((o,ov,nv) -> row.requestLayout());
+            return row;
+        });
+        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        table.setPrefHeight(400);
+        table.setPlaceholder(buildPlaceholder("No medicines found. Try adjusting your search."));
+
+        // ── Columns ──
+        TableColumn<Medicine,String> colId = col("ID", "id", 70);
+        TableColumn<Medicine,String> colName = col("Medicine Name", "name", 170);
+        TableColumn<Medicine,String> colCat  = col("Category", "category", 130);
+        TableColumn<Medicine,Integer> colQty = new TableColumn<>("Quantity");
+        colQty.setCellValueFactory(new PropertyValueFactory<>("quantity"));
+        colQty.setPrefWidth(80);
+        colQty.setStyle("-fx-alignment:CENTER;");
+        colQty.setCellFactory(c -> new TableCell<>() {
+            @Override protected void updateItem(Integer val, boolean empty) {
+                super.updateItem(val, empty);
+                if (empty || val==null) { setText(null); setStyle(""); return; }
+                setText(String.valueOf(val));
+                setStyle("-fx-alignment:CENTER;-fx-font-weight:600;-fx-text-fill:" +
+                    (val < 10 ? C_RED : val < 30 ? C_GOLD : C_TEXT_B) + ";");
+            }
+        });
+
+        TableColumn<Medicine,Double> colPrice = new TableColumn<>("Price (Rs)");
+        colPrice.setCellValueFactory(new PropertyValueFactory<>("price"));
+        colPrice.setPrefWidth(90);
+        colPrice.setStyle("-fx-alignment:CENTER-RIGHT;");
+        colPrice.setCellFactory(c -> new TableCell<>() {
+            @Override protected void updateItem(Double val, boolean empty) {
+                super.updateItem(val, empty);
+                setText(empty || val==null ? null : String.format("%.2f", val));
+                setStyle("-fx-alignment:CENTER-RIGHT;-fx-text-fill:" + C_TEXT_B + ";");
+            }
+        });
+
+        TableColumn<Medicine,String> colExp = new TableColumn<>("Expiry Date");
+        colExp.setCellValueFactory(new PropertyValueFactory<>("expiry"));
+        colExp.setPrefWidth(110);
+        colExp.setStyle("-fx-alignment:CENTER;");
+        colExp.setCellFactory(c -> new TableCell<>() {
+            @Override protected void updateItem(String val, boolean empty) {
+                super.updateItem(val, empty);
+                if (empty||val==null){setText(null);setStyle("");return;}
+                setText(val);
+                try {
+                    LocalDate exp = LocalDate.parse(val, DateTimeFormatter.ofPattern("yyyy-MM-dd"));
+                    long days = ChronoUnit.DAYS.between(LocalDate.now(), exp);
+                    if (days<0)       setStyle("-fx-alignment:CENTER;-fx-text-fill:"+C_RED+";-fx-font-weight:700;");
+                    else if (days<=30) setStyle("-fx-alignment:CENTER;-fx-text-fill:"+C_GOLD+";-fx-font-weight:600;");
+                    else               setStyle("-fx-alignment:CENTER;-fx-text-fill:"+C_TEXT_B+";");
+                } catch(Exception ignored){setStyle("-fx-alignment:CENTER;");}
+            }
+        });
+
+        TableColumn<Medicine,String> colSup = col("Supplier", "supplier", 150);
+
+        TableColumn<Medicine,String> colStatus = new TableColumn<>("Status");
+        colStatus.setCellValueFactory(new PropertyValueFactory<>("status"));
+        colStatus.setPrefWidth(100);
+        colStatus.setStyle("-fx-alignment:CENTER;");
+        colStatus.setCellFactory(c -> new TableCell<>() {
+            @Override protected void updateItem(String val, boolean empty) {
+                super.updateItem(val, empty);
+                if (empty||val==null){setText(null);setGraphic(null);return;}
+                String[] style = statusStyle(val);
+                Label badge = new Label(val);
+                badge.setStyle(
+                    "-fx-background-color:"+style[0]+";" +
+                    "-fx-text-fill:"+style[1]+";" +
+                    "-fx-font-family:'Segoe UI';" +
+                    "-fx-font-size:10px;" +
+                    "-fx-font-weight:700;" +
+                    "-fx-background-radius:20;" +
+                    "-fx-padding:3 10;"
+                );
+                setGraphic(badge); setText(null);
+                setStyle("-fx-alignment:CENTER;");
+            }
+        });
+
+        TableColumn<Medicine,Void> colAction = new TableColumn<>("Actions");
+        colAction.setPrefWidth(90);
+        colAction.setStyle("-fx-alignment:CENTER;");
+        colAction.setCellFactory(c -> new TableCell<>() {
+            final Button delBtn = new Button("Delete");
+            {
+                delBtn.setStyle(
+                    "-fx-background-color:" + C_RED_LT + ";" +
+                    "-fx-text-fill:" + C_RED + ";" +
+                    "-fx-font-family:'Segoe UI';" +
+                    "-fx-font-size:10px;" +
+                    "-fx-font-weight:700;" +
+                    "-fx-background-radius:6;" +
+                    "-fx-cursor:hand;" +
+                    "-fx-padding:4 10;"
+                );
+                delBtn.setOnMouseEntered(e -> delBtn.setStyle(delBtn.getStyle()
+                    .replace(C_RED_LT, C_RED).replace(C_RED+";-fx-font", "white;-fx-font")));
+                delBtn.setOnMouseExited(e -> delBtn.setStyle(delBtn.getStyle()
+                    .replace(C_RED+";-fx-font", C_RED_LT+";-fx-font").replace("white;", C_RED+";")));
+                delBtn.setOnAction(e -> {
+                    Medicine m = getTableView().getItems().get(getIndex());
+                    Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
+                    confirm.setTitle("Confirm Delete");
+                    confirm.setHeaderText("Delete " + m.getName() + "?");
+                    confirm.setContentText("This action cannot be undone.");
+                    confirm.showAndWait().ifPresent(btn -> {
+                        if (btn == ButtonType.OK) MEDICINES.remove(m);
+                    });
+                });
+            }
+            @Override protected void updateItem(Void v, boolean empty) {
+                super.updateItem(v, empty);
+                setGraphic(empty ? null : delBtn);
+                setStyle("-fx-alignment:CENTER;");
+            }
+        });
+
+        table.getColumns().addAll(colId, colName, colCat, colQty, colPrice, colExp, colSup, colStatus, colAction);
+
+        // Style header
+        table.widthProperty().addListener((o,ov,nv) -> {
+            Pane header = (Pane) table.lookup("TableHeaderRow");
+            if (header != null) {
+                header.setStyle("-fx-background-color:" + C_CANVAS + ";");
+            }
+        });
+
+        return table;
+    }
+
+    // ─────────────────────────────────────────────────
+    //  INTAKE FORM — Add Medicine (sidebar)
+    // ─────────────────────────────────────────────────
+    private VBox buildAddMedicineForm() {
+        VBox form = new VBox(0);
+        form.setStyle(
+            "-fx-background-color:" + C_WHITE + ";" +
+            "-fx-background-radius:14;" +
+            "-fx-effect:dropshadow(gaussian,rgba(0,0,0,0.07),16,0,0,3);"
+        );
+
+        // Header
+        HBox formHeader = new HBox();
+        formHeader.setPadding(new Insets(18, 20, 16, 20));
+        formHeader.setStyle("-fx-border-color:" + C_BORDER + ";-fx-border-width:0 0 1 0;");
+        formHeader.setAlignment(Pos.CENTER_LEFT);
+
+        Rectangle accentBar = new Rectangle(4, 22);
+        accentBar.setFill(Color.web(C_EMERALD));
+        accentBar.setArcWidth(4); accentBar.setArcHeight(4);
+        HBox.setMargin(accentBar, new Insets(0, 10, 0, 0));
+
+        Label formTitle = new Label("Add New Medicine");
+        formTitle.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:14px;-fx-font-weight:700;-fx-text-fill:" + C_TEXT_H + ";");
+        formHeader.getChildren().addAll(accentBar, formTitle);
+
+        // Fields
+        VBox fields = new VBox(0);
+        fields.setPadding(new Insets(18, 20, 20, 20));
+
+        // Input holders
+        TextField fName     = formTextField("e.g. Paracetamol 500mg");
+        ComboBox<String> fCat = formCombo("Select category",
+            "Analgesic","Antibiotic","Antacid","Antihistamine","Antidiabetic",
+            "Antihypertensive","Antilipemic","Anti-inflammatory","Bronchodilator","Supplement","Other");
+        TextField fQty      = formTextField("e.g. 100");
+        TextField fPrice    = formTextField("e.g. 15.50");
+        TextField fExpiry   = formTextField("yyyy-MM-dd  (e.g. 2026-12-31)");
+        TextField fSupplier = formTextField("e.g. PharmaCo Ltd");
+
+        Label errName = errLabel(); Label errCat  = errLabel();
+        Label errQty  = errLabel(); Label errPrc  = errLabel();
+        Label errExp  = errLabel(); Label errSup  = errLabel();
+
+        fields.getChildren().addAll(
+            formLabel("Medicine Name"), fName, errName,
+            vSpacer(10),
+            formLabel("Category"), fCat, errCat,
+            vSpacer(10),
+            formLabel("Quantity"), fQty, errQty,
+            vSpacer(10),
+            formLabel("Price (Rs)"), fPrice, errPrc,
+            vSpacer(10),
+            formLabel("Expiry Date"), fExpiry, errExp,
+            vSpacer(10),
+            formLabel("Supplier"), fSupplier, errSup
+        );
+
+        // Global error
+        Label globalErr = new Label();
+        globalErr.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:11px;-fx-text-fill:" + C_RED + ";-fx-wrap-text:true;");
+        globalErr.setVisible(false);
+        globalErr.setMaxWidth(Double.MAX_VALUE);
+        VBox.setMargin(globalErr, new Insets(10, 20, 0, 20));
+
+        // Submit button
+        Button addBtn = new Button("+ Add to Inventory");
+        addBtn.setMaxWidth(Double.MAX_VALUE);
+        addBtn.setPrefHeight(42);
+        addBtn.setStyle(
+            "-fx-background-color:" + C_EMERALD + ";" +
+            "-fx-text-fill:white;" +
+            "-fx-font-family:'Segoe UI';" +
+            "-fx-font-size:13px;" +
+            "-fx-font-weight:700;" +
+            "-fx-background-radius:10;" +
+            "-fx-cursor:hand;"
+        );
+        VBox.setMargin(addBtn, new Insets(16, 20, 8, 20));
+
+        addBtn.setOnMouseEntered(e -> addBtn.setStyle(addBtn.getStyle().replace(C_EMERALD, C_EMERALD_DRK)));
+        addBtn.setOnMouseExited(e  -> addBtn.setStyle(addBtn.getStyle().replace(C_EMERALD_DRK, C_EMERALD)));
+
+        // Reset
+        Button resetBtn = new Button("Clear Form");
+        resetBtn.setMaxWidth(Double.MAX_VALUE);
+        resetBtn.setPrefHeight(36);
+        resetBtn.setStyle(
+            "-fx-background-color:transparent;" +
+            "-fx-text-fill:" + C_TEXT_M + ";" +
+            "-fx-font-family:'Segoe UI';" +
+            "-fx-font-size:12px;" +
+            "-fx-background-radius:10;" +
+            "-fx-border-color:" + C_BORDER + ";" +
+            "-fx-border-radius:10;" +
+            "-fx-cursor:hand;"
+        );
+        VBox.setMargin(resetBtn, new Insets(0, 20, 20, 20));
+        resetBtn.setOnAction(e -> {
+            fName.clear(); fCat.setValue(null); fQty.clear();
+            fPrice.clear(); fExpiry.clear(); fSupplier.clear();
+            clearErrors(errName,errCat,errQty,errPrc,errExp,errSup,globalErr);
+        });
+
+        addBtn.setOnAction(e -> {
+            clearErrors(errName,errCat,errQty,errPrc,errExp,errSup,globalErr);
+            boolean valid = true;
+
+            // Validate name
+            String name = fName.getText().trim();
+            if (name.isEmpty()) { showErr(errName,"Name is required."); valid=false; }
+
+            // Validate category
+            String cat = fCat.getValue();
+            if (cat==null||cat.isBlank()) { showErr(errCat,"Select a category."); valid=false; }
+
+            // Validate quantity
+            int qty = 0;
+            try {
+                qty = Integer.parseInt(fQty.getText().trim());
+                if (qty < 0) { showErr(errQty,"Must be ≥ 0."); valid=false; }
+            } catch (NumberFormatException ex) { showErr(errQty,"Enter a whole number."); valid=false; }
+
+            // Validate price
+            double price = 0;
+            try {
+                price = Double.parseDouble(fPrice.getText().trim());
+                if (price < 0) { showErr(errPrc,"Must be ≥ 0."); valid=false; }
+            } catch (NumberFormatException ex) { showErr(errPrc,"Enter a valid price (e.g. 15.50)."); valid=false; }
+
+            // Validate expiry
+            String expiry = fExpiry.getText().trim();
+            if (expiry.isEmpty()) { showErr(errExp,"Expiry date required."); valid=false; }
+            else {
+                try { LocalDate.parse(expiry, DateTimeFormatter.ofPattern("yyyy-MM-dd")); }
+                catch (Exception ex) { showErr(errExp,"Use format yyyy-MM-dd."); valid=false; }
+            }
+
+            // Validate supplier
+            String supplier = fSupplier.getText().trim();
+            if (supplier.isEmpty()) { showErr(errSup,"Supplier name required."); valid=false; }
+
+            if (!valid) return;
+
+            // Check duplicate
+            boolean dup = MEDICINES.stream().anyMatch(m -> m.getName().equalsIgnoreCase(name)
+                && m.getExpiry().equals(expiry) && m.getSupplier().equalsIgnoreCase(supplier));
+            if (dup) {
+                globalErr.setText("A medicine with the same name, expiry and supplier already exists.");
+                globalErr.setVisible(true);
+                shakeNode(form);
+                return;
+            }
+
+            String newId = String.format("M%03d", MEDICINES.size()+1);
+            MEDICINES.add(new Medicine(newId, name, cat, qty, price, expiry, supplier));
+
+            // Reset
+            fName.clear(); fCat.setValue(null); fQty.clear();
+            fPrice.clear(); fExpiry.clear(); fSupplier.clear();
+
+            // Success toast
+            showToast("✓  " + name + " added to inventory.", C_EMERALD);
+        });
+
+        form.getChildren().addAll(formHeader, fields, globalErr, addBtn, resetBtn);
+        return form;
+    }
+
+    // ═════════════════════════════════════════════════
+    //  PAGE — CUSTOMERS
+    // ═════════════════════════════════════════════════
+    private VBox buildCustomersBody() {
+        VBox body = new VBox(0);
+
+        HBox kpiRow = buildCustomerKpiRow();
+        VBox.setMargin(kpiRow, new Insets(24, 28, 0, 28));
+        body.getChildren().add(kpiRow);
+
+        HBox lowerSection = new HBox(20);
+        lowerSection.setPadding(new Insets(24, 28, 28, 28));
+
+        VBox tableSection = buildCustomerTableSection();
+        HBox.setHgrow(tableSection, Priority.ALWAYS);
+
+        VBox formSection = buildAddCustomerForm();
+        formSection.setPrefWidth(320);
+        formSection.setMinWidth(300);
+        formSection.setMaxWidth(340);
+
+        lowerSection.getChildren().addAll(tableSection, formSection);
+        body.getChildren().add(lowerSection);
+        return body;
+    }
+
+    private HBox buildCustomerKpiRow() {
+        long total    = CUSTOMERS.size();
+        long active   = CUSTOMERS.stream().filter(c -> c.getStatus().equals("Active")).count();
+        long vip      = CUSTOMERS.stream().filter(c -> c.getStatus().equals("VIP")).count();
+        long inactive = CUSTOMERS.stream().filter(c -> c.getStatus().equals("Inactive")).count();
+        double spend  = CUSTOMERS.stream().mapToDouble(Customer::getTotalSpent).sum();
+
+        HBox row = new HBox(16);
+        row.getChildren().addAll(
+            kpiCard("Total Customers", String.valueOf(total),    "Registered accounts", C_BLUE,    C_BLUE_LT,    "👥"),
+            kpiCard("Active",          String.valueOf(active),   "Currently active",    C_EMERALD, C_EMERALD_LT, "✅"),
+            kpiCard("VIP",             String.valueOf(vip),      "Top-tier customers",  C_GOLD,    C_GOLD_LT,    "⭐"),
+            kpiCard("Inactive",        String.valueOf(inactive), "No recent activity",  C_RED,     C_RED_LT,     "💤"),
+            kpiCard("Total Spend",     String.format("Rs %.0f", spend), "Lifetime value", C_PURPLE, C_PURPLE_LT, "💰")
+        );
+        for (Node n : row.getChildren()) HBox.setHgrow(n, Priority.ALWAYS);
+        return row;
+    }
+
+    private VBox buildCustomerTableSection() {
+        VBox section = new VBox(0);
+        section.setStyle(
+            "-fx-background-color:" + C_WHITE + ";" +
+            "-fx-background-radius:14;" +
+            "-fx-effect:dropshadow(gaussian,rgba(0,0,0,0.07),16,0,0,3);"
+        );
+
+        HBox header = new HBox(12);
+        header.setPadding(new Insets(18, 20, 16, 20));
+        header.setAlignment(Pos.CENTER_LEFT);
+        header.setStyle("-fx-border-color:" + C_BORDER + ";-fx-border-width:0 0 1 0;");
+
+        Label titleLbl = new Label("Customer Directory");
+        titleLbl.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:15px;-fx-font-weight:700;-fx-text-fill:" + C_TEXT_H + ";");
+
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+
+        TextField searchField = new TextField();
+        searchField.setPromptText("🔍  Search by name, phone, email...");
+        searchField.setPrefWidth(280);
+        searchField.setPrefHeight(36);
+        searchField.setStyle(
+            "-fx-background-color:" + C_CANVAS + ";" +
+            "-fx-background-radius:8;" +
+            "-fx-border-color:" + C_BORDER + ";" +
+            "-fx-border-radius:8;" +
+            "-fx-border-width:1;" +
+            "-fx-font-family:'Segoe UI';" +
+            "-fx-font-size:12px;" +
+            "-fx-text-fill:" + C_TEXT_B + ";" +
+            "-fx-padding:0 12;"
+        );
+
+        ComboBox<String> statusFilter = new ComboBox<>();
+        statusFilter.getItems().addAll("All Statuses","Active","VIP","Inactive");
+        statusFilter.setValue("All Statuses");
+        statusFilter.setPrefHeight(36);
+        statusFilter.setStyle(
+            "-fx-background-color:" + C_CANVAS + ";" +
+            "-fx-background-radius:8;" +
+            "-fx-border-color:" + C_BORDER + ";" +
+            "-fx-border-radius:8;" +
+            "-fx-font-family:'Segoe UI';" +
+            "-fx-font-size:12px;"
+        );
+
+        header.getChildren().addAll(titleLbl, spacer, searchField, statusFilter);
+
+        TableView<Customer> table = buildCustomerTable();
+        VBox.setVgrow(table, Priority.ALWAYS);
+
+        FilteredList<Customer> filtered = new FilteredList<>(CUSTOMERS, p -> true);
+        table.setItems(filtered);
+
+        Runnable applyFilter = () -> {
+            String q  = searchField.getText().toLowerCase().trim();
+            String st = statusFilter.getValue();
+            filtered.setPredicate(c -> {
+                boolean mq = q.isEmpty()
+                    || c.getName().toLowerCase().contains(q)
+                    || c.getPhone().toLowerCase().contains(q)
+                    || c.getEmail().toLowerCase().contains(q)
+                    || c.getId().toLowerCase().contains(q);
+                boolean ms = "All Statuses".equals(st) || c.getStatus().equals(st);
+                return mq && ms;
+            });
+        };
+        searchField.textProperty().addListener((o,ov,nv) -> applyFilter.run());
+        statusFilter.valueProperty().addListener((o,ov,nv) -> applyFilter.run());
+
+        HBox footer = new HBox();
+        footer.setPadding(new Insets(10, 20, 12, 20));
+        footer.setStyle("-fx-border-color:" + C_BORDER + ";-fx-border-width:1 0 0 0;");
+        Label countLbl = new Label();
+        countLbl.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:11px;-fx-text-fill:" + C_TEXT_M + ";");
+        filtered.addListener((ListChangeListener<Customer>) c ->
+            countLbl.setText("Showing " + filtered.size() + " of " + CUSTOMERS.size() + " customers"));
+        countLbl.setText("Showing " + filtered.size() + " of " + CUSTOMERS.size() + " customers");
+        footer.getChildren().add(countLbl);
+
+        section.getChildren().addAll(header, table, footer);
+        return section;
+    }
+
+    private TableView<Customer> buildCustomerTable() {
+        TableView<Customer> table = new TableView<>();
+        table.setStyle(
+            "-fx-background-color:transparent;" +
+            "-fx-table-cell-border-color:transparent;" +
+            "-fx-font-family:'Segoe UI';" +
+            "-fx-font-size:12px;"
+        );
+        table.setRowFactory(tv -> {
+            TableRow<Customer> row = new TableRow<>() {
+                @Override protected void updateItem(Customer item, boolean empty) {
+                    super.updateItem(item, empty);
+                    if (empty || item == null) { setStyle(""); return; }
+                    String bg = isSelected() ? "#EFF6FF" : (getIndex()%2==0 ? C_WHITE : C_CANVAS);
+                    setStyle("-fx-background-color:" + bg + ";");
+                }
+            };
+            row.selectedProperty().addListener((o,ov,nv) -> row.requestLayout());
+            return row;
+        });
+        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        table.setPrefHeight(400);
+        table.setPlaceholder(buildPlaceholder("No customers found. Try adjusting your search."));
+
+        TableColumn<Customer,String> colId    = colGeneric("ID","id",70);
+        TableColumn<Customer,String> colName  = colGeneric("Name","name",150);
+        TableColumn<Customer,String> colPhone = colGeneric("Phone","phone",120);
+        TableColumn<Customer,String> colEmail = colGeneric("Email","email",190);
+
+        TableColumn<Customer,Integer> colOrders = new TableColumn<>("Orders");
+        colOrders.setCellValueFactory(new PropertyValueFactory<>("totalOrders"));
+        colOrders.setPrefWidth(70);
+        colOrders.setStyle("-fx-alignment:CENTER;");
+
+        TableColumn<Customer,Double> colSpent = new TableColumn<>("Total Spent (Rs)");
+        colSpent.setCellValueFactory(new PropertyValueFactory<>("totalSpent"));
+        colSpent.setPrefWidth(120);
+        colSpent.setCellFactory(c -> new TableCell<>() {
+            @Override protected void updateItem(Double val, boolean empty) {
+                super.updateItem(val, empty);
+                setText(empty || val==null ? null : String.format("%.2f", val));
+                setStyle("-fx-alignment:CENTER-RIGHT;-fx-text-fill:" + C_TEXT_B + ";");
+            }
+        });
+
+        TableColumn<Customer,String> colStatus = new TableColumn<>("Status");
+        colStatus.setCellValueFactory(new PropertyValueFactory<>("status"));
+        colStatus.setPrefWidth(90);
+        colStatus.setCellFactory(c -> new TableCell<>() {
+            @Override protected void updateItem(String val, boolean empty) {
+                super.updateItem(val, empty);
+                if (empty||val==null){setText(null);setGraphic(null);return;}
+                String[] s = customerStatusStyle(val);
+                Label badge = new Label(val);
+                badge.setStyle(
+                    "-fx-background-color:"+s[0]+";" +
+                    "-fx-text-fill:"+s[1]+";" +
+                    "-fx-font-family:'Segoe UI';" +
+                    "-fx-font-size:10px;" +
+                    "-fx-font-weight:700;" +
+                    "-fx-background-radius:20;" +
+                    "-fx-padding:3 10;"
+                );
+                setGraphic(badge); setText(null);
+                setStyle("-fx-alignment:CENTER;");
+            }
+        });
+
+        TableColumn<Customer,Void> colAction = new TableColumn<>("Actions");
+        colAction.setPrefWidth(90);
+        colAction.setStyle("-fx-alignment:CENTER;");
+        colAction.setCellFactory(c -> new TableCell<>() {
+            final Button delBtn = new Button("Delete");
+            {
+                delBtn.setStyle(
+                    "-fx-background-color:" + C_RED_LT + ";" +
+                    "-fx-text-fill:" + C_RED + ";" +
+                    "-fx-font-family:'Segoe UI';" +
+                    "-fx-font-size:10px;" +
+                    "-fx-font-weight:700;" +
+                    "-fx-background-radius:6;" +
+                    "-fx-cursor:hand;" +
+                    "-fx-padding:4 10;"
+                );
+                delBtn.setOnAction(e -> {
+                    Customer cu = getTableView().getItems().get(getIndex());
+                    Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
+                    confirm.setTitle("Confirm Delete");
+                    confirm.setHeaderText("Delete " + cu.getName() + "?");
+                    confirm.setContentText("This action cannot be undone.");
+                    confirm.showAndWait().ifPresent(btn -> {
+                        if (btn == ButtonType.OK) CUSTOMERS.remove(cu);
+                    });
+                });
+            }
+            @Override protected void updateItem(Void v, boolean empty) {
+                super.updateItem(v, empty);
+                setGraphic(empty ? null : delBtn);
+                setStyle("-fx-alignment:CENTER;");
+            }
+        });
+
+        table.getColumns().addAll(colId, colName, colPhone, colEmail, colOrders, colSpent, colStatus, colAction);
+        return table;
+    }
+
+    private String[] customerStatusStyle(String status) {
+        return switch (status) {
+            case "Active"   -> new String[]{C_EMERALD_LT, C_EMERALD_DRK};
+            case "VIP"      -> new String[]{C_GOLD_LT,    C_GOLD};
+            case "Inactive" -> new String[]{C_RED_LT,     C_RED};
+            default         -> new String[]{C_BLUE_LT,    C_BLUE};
+        };
+    }
+
+    private VBox buildAddCustomerForm() {
+        VBox form = new VBox(0);
+        form.setStyle(
+            "-fx-background-color:" + C_WHITE + ";" +
+            "-fx-background-radius:14;" +
+            "-fx-effect:dropshadow(gaussian,rgba(0,0,0,0.07),16,0,0,3);"
+        );
+
+        HBox formHeader = new HBox();
+        formHeader.setPadding(new Insets(18, 20, 16, 20));
+        formHeader.setStyle("-fx-border-color:" + C_BORDER + ";-fx-border-width:0 0 1 0;");
+        formHeader.setAlignment(Pos.CENTER_LEFT);
+
+        Rectangle accentBar = new Rectangle(4, 22);
+        accentBar.setFill(Color.web(C_EMERALD));
+        accentBar.setArcWidth(4); accentBar.setArcHeight(4);
+        HBox.setMargin(accentBar, new Insets(0, 10, 0, 0));
+
+        Label formTitle = new Label("Add New Customer");
+        formTitle.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:14px;-fx-font-weight:700;-fx-text-fill:" + C_TEXT_H + ";");
+        formHeader.getChildren().addAll(accentBar, formTitle);
+
+        VBox fields = new VBox(0);
+        fields.setPadding(new Insets(18, 20, 20, 20));
+
+        TextField fName  = formTextField("e.g. Ayesha Khan");
+        TextField fPhone = formTextField("e.g. 0300-1234567");
+        TextField fEmail = formTextField("e.g. name@example.com");
+        ComboBox<String> fStatus = formCombo("Select status", "Active","VIP","Inactive");
+
+        Label errName = errLabel(); Label errPhone = errLabel();
+        Label errEmail = errLabel(); Label errStatus = errLabel();
+
+        fields.getChildren().addAll(
+            formLabel("Customer Name"), fName, errName,
+            vSpacer(10),
+            formLabel("Phone"), fPhone, errPhone,
+            vSpacer(10),
+            formLabel("Email"), fEmail, errEmail,
+            vSpacer(10),
+            formLabel("Status"), fStatus, errStatus
+        );
+
+        Label globalErr = new Label();
+        globalErr.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:11px;-fx-text-fill:" + C_RED + ";-fx-wrap-text:true;");
+        globalErr.setVisible(false);
+        globalErr.setMaxWidth(Double.MAX_VALUE);
+        VBox.setMargin(globalErr, new Insets(10, 20, 0, 20));
+
+        Button addBtn = new Button("+ Add Customer");
+        addBtn.setMaxWidth(Double.MAX_VALUE);
+        addBtn.setPrefHeight(42);
+        addBtn.setStyle(
+            "-fx-background-color:" + C_EMERALD + ";" +
+            "-fx-text-fill:white;" +
+            "-fx-font-family:'Segoe UI';" +
+            "-fx-font-size:13px;" +
+            "-fx-font-weight:700;" +
+            "-fx-background-radius:10;" +
+            "-fx-cursor:hand;"
+        );
+        VBox.setMargin(addBtn, new Insets(16, 20, 8, 20));
+        addBtn.setOnMouseEntered(e -> addBtn.setStyle(addBtn.getStyle().replace(C_EMERALD, C_EMERALD_DRK)));
+        addBtn.setOnMouseExited(e  -> addBtn.setStyle(addBtn.getStyle().replace(C_EMERALD_DRK, C_EMERALD)));
+
+        Button resetBtn = new Button("Clear Form");
+        resetBtn.setMaxWidth(Double.MAX_VALUE);
+        resetBtn.setPrefHeight(36);
+        resetBtn.setStyle(
+            "-fx-background-color:transparent;" +
+            "-fx-text-fill:" + C_TEXT_M + ";" +
+            "-fx-font-family:'Segoe UI';" +
+            "-fx-font-size:12px;" +
+            "-fx-background-radius:10;" +
+            "-fx-border-color:" + C_BORDER + ";" +
+            "-fx-border-radius:10;" +
+            "-fx-cursor:hand;"
+        );
+        VBox.setMargin(resetBtn, new Insets(0, 20, 20, 20));
+        resetBtn.setOnAction(e -> {
+            fName.clear(); fPhone.clear(); fEmail.clear(); fStatus.setValue(null);
+            clearErrors(errName, errPhone, errEmail, errStatus, globalErr);
+        });
+
+        addBtn.setOnAction(e -> {
+            clearErrors(errName, errPhone, errEmail, errStatus, globalErr);
+            boolean valid = true;
+
+            String name = fName.getText().trim();
+            if (name.isEmpty()) { showErr(errName, "Name is required."); valid=false; }
+
+            String phone = fPhone.getText().trim();
+            if (phone.isEmpty()) { showErr(errPhone, "Phone is required."); valid=false; }
+
+            String email = fEmail.getText().trim();
+            if (email.isEmpty() || !email.contains("@")) { showErr(errEmail, "Enter a valid email."); valid=false; }
+
+            String status = fStatus.getValue();
+            if (status==null || status.isBlank()) { showErr(errStatus, "Select a status."); valid=false; }
+
+            if (!valid) return;
+
+            boolean dup = CUSTOMERS.stream().anyMatch(c -> c.getEmail().equalsIgnoreCase(email));
+            if (dup) {
+                globalErr.setText("A customer with this email already exists.");
+                globalErr.setVisible(true);
+                shakeNode(form);
+                return;
+            }
+
+            String newId = String.format("C%03d", CUSTOMERS.size()+1);
+            CUSTOMERS.add(new Customer(newId, name, phone, email, 0, 0.0, status));
+
+            fName.clear(); fPhone.clear(); fEmail.clear(); fStatus.setValue(null);
+            showToast("✓  " + name + " added as a customer.", C_EMERALD);
+        });
+
+        form.getChildren().addAll(formHeader, fields, globalErr, addBtn, resetBtn);
+        return form;
+    }
+
+    // ═════════════════════════════════════════════════
+    //  PAGE — SALES
+    // ═════════════════════════════════════════════════
+    private VBox buildSalesBody() {
+        VBox body = new VBox(0);
+
+        HBox kpiRow = buildSalesKpiRow();
+        VBox.setMargin(kpiRow, new Insets(24, 28, 0, 28));
+        body.getChildren().add(kpiRow);
+
+        HBox lowerSection = new HBox(20);
+        lowerSection.setPadding(new Insets(24, 28, 28, 28));
+
+        VBox tableSection = buildSalesTableSection();
+        HBox.setHgrow(tableSection, Priority.ALWAYS);
+
+        VBox formSection = buildAddSaleForm();
+        formSection.setPrefWidth(320);
+        formSection.setMinWidth(300);
+        formSection.setMaxWidth(340);
+
+        lowerSection.getChildren().addAll(tableSection, formSection);
+        body.getChildren().add(lowerSection);
+        return body;
+    }
+
+    private HBox buildSalesKpiRow() {
+        long totalSales = SALES.size();
+        double totalRevenue = SALES.stream().filter(s -> !s.getStatus().equals("Refunded")).mapToDouble(Sale::getTotal).sum();
+        long completed = SALES.stream().filter(s -> s.getStatus().equals("Completed")).count();
+        long refunded  = SALES.stream().filter(s -> s.getStatus().equals("Refunded")).count();
+        double avgOrder = totalSales==0 ? 0 : SALES.stream().mapToDouble(Sale::getTotal).average().orElse(0);
+
+        HBox row = new HBox(16);
+        row.getChildren().addAll(
+            kpiCard("Total Sales", String.valueOf(totalSales),            "Transactions recorded", C_BLUE,    C_BLUE_LT,    "🧾"),
+            kpiCard("Revenue",     String.format("Rs %.0f", totalRevenue), "Net of refunds",        C_EMERALD, C_EMERALD_LT, "💰"),
+            kpiCard("Completed",   String.valueOf(completed),              "Successful orders",     C_EMERALD, C_EMERALD_LT, "✅"),
+            kpiCard("Refunded",    String.valueOf(refunded),               "Returned orders",       C_RED,     C_RED_LT,     "↩"),
+            kpiCard("Avg Order",   String.format("Rs %.0f", avgOrder),     "Per transaction",        C_PURPLE,  C_PURPLE_LT,  "📊")
+        );
+        for (Node n : row.getChildren()) HBox.setHgrow(n, Priority.ALWAYS);
+        return row;
+    }
+
+    private VBox buildSalesTableSection() {
+        VBox section = new VBox(0);
+        section.setStyle(
+            "-fx-background-color:" + C_WHITE + ";" +
+            "-fx-background-radius:14;" +
+            "-fx-effect:dropshadow(gaussian,rgba(0,0,0,0.07),16,0,0,3);"
+        );
+
+        HBox header = new HBox(12);
+        header.setPadding(new Insets(18, 20, 16, 20));
+        header.setAlignment(Pos.CENTER_LEFT);
+        header.setStyle("-fx-border-color:" + C_BORDER + ";-fx-border-width:0 0 1 0;");
+
+        Label titleLbl = new Label("Sales Transactions");
+        titleLbl.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:15px;-fx-font-weight:700;-fx-text-fill:" + C_TEXT_H + ";");
+
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+
+        TextField searchField = new TextField();
+        searchField.setPromptText("🔍  Search by customer, medicine, ID...");
+        searchField.setPrefWidth(280);
+        searchField.setPrefHeight(36);
+        searchField.setStyle(
+            "-fx-background-color:" + C_CANVAS + ";" +
+            "-fx-background-radius:8;" +
+            "-fx-border-color:" + C_BORDER + ";" +
+            "-fx-border-radius:8;" +
+            "-fx-border-width:1;" +
+            "-fx-font-family:'Segoe UI';" +
+            "-fx-font-size:12px;" +
+            "-fx-text-fill:" + C_TEXT_B + ";" +
+            "-fx-padding:0 12;"
+        );
+
+        ComboBox<String> statusFilter = new ComboBox<>();
+        statusFilter.getItems().addAll("All Statuses","Completed","Pending","Refunded");
+        statusFilter.setValue("All Statuses");
+        statusFilter.setPrefHeight(36);
+        statusFilter.setStyle(
+            "-fx-background-color:" + C_CANVAS + ";" +
+            "-fx-background-radius:8;" +
+            "-fx-border-color:" + C_BORDER + ";" +
+            "-fx-border-radius:8;" +
+            "-fx-font-family:'Segoe UI';" +
+            "-fx-font-size:12px;"
+        );
+
+        header.getChildren().addAll(titleLbl, spacer, searchField, statusFilter);
+
+        TableView<Sale> table = buildSalesTable();
+        VBox.setVgrow(table, Priority.ALWAYS);
+
+        FilteredList<Sale> filtered = new FilteredList<>(SALES, p -> true);
+        table.setItems(filtered);
+
+        Runnable applyFilter = () -> {
+            String q  = searchField.getText().toLowerCase().trim();
+            String st = statusFilter.getValue();
+            filtered.setPredicate(s -> {
+                boolean mq = q.isEmpty()
+                    || s.getCustomer().toLowerCase().contains(q)
+                    || s.getMedicine().toLowerCase().contains(q)
+                    || s.getId().toLowerCase().contains(q);
+                boolean ms = "All Statuses".equals(st) || s.getStatus().equals(st);
+                return mq && ms;
+            });
+        };
+        searchField.textProperty().addListener((o,ov,nv) -> applyFilter.run());
+        statusFilter.valueProperty().addListener((o,ov,nv) -> applyFilter.run());
+
+        HBox footer = new HBox();
+        footer.setPadding(new Insets(10, 20, 12, 20));
+        footer.setStyle("-fx-border-color:" + C_BORDER + ";-fx-border-width:1 0 0 0;");
+        Label countLbl = new Label();
+        countLbl.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:11px;-fx-text-fill:" + C_TEXT_M + ";");
+        filtered.addListener((ListChangeListener<Sale>) c ->
+            countLbl.setText("Showing " + filtered.size() + " of " + SALES.size() + " sales"));
+        countLbl.setText("Showing " + filtered.size() + " of " + SALES.size() + " sales");
+        footer.getChildren().add(countLbl);
+
+        section.getChildren().addAll(header, table, footer);
+        return section;
+    }
+
+    private TableView<Sale> buildSalesTable() {
+        TableView<Sale> table = new TableView<>();
+        table.setStyle(
+            "-fx-background-color:transparent;" +
+            "-fx-table-cell-border-color:transparent;" +
+            "-fx-font-family:'Segoe UI';" +
+            "-fx-font-size:12px;"
+        );
+        table.setRowFactory(tv -> {
+            TableRow<Sale> row = new TableRow<>() {
+                @Override protected void updateItem(Sale item, boolean empty) {
+                    super.updateItem(item, empty);
+                    if (empty || item == null) { setStyle(""); return; }
+                    String bg = isSelected() ? "#EFF6FF" : (getIndex()%2==0 ? C_WHITE : C_CANVAS);
+                    setStyle("-fx-background-color:" + bg + ";");
+                }
+            };
+            row.selectedProperty().addListener((o,ov,nv) -> row.requestLayout());
+            return row;
+        });
+        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        table.setPrefHeight(400);
+        table.setPlaceholder(buildPlaceholder("No sales found. Try adjusting your search."));
+
+        TableColumn<Sale,String> colId   = colGeneric("ID","id",60);
+        TableColumn<Sale,String> colDate = colGeneric("Date","date",90);
+        TableColumn<Sale,String> colCust = colGeneric("Customer","customer",130);
+        TableColumn<Sale,String> colMed  = colGeneric("Medicine","medicine",150);
+
+        TableColumn<Sale,Integer> colQty = new TableColumn<>("Qty");
+        colQty.setCellValueFactory(new PropertyValueFactory<>("quantity"));
+        colQty.setPrefWidth(50);
+        colQty.setStyle("-fx-alignment:CENTER;");
+
+        TableColumn<Sale,Double> colUnit = new TableColumn<>("Unit Price");
+        colUnit.setCellValueFactory(new PropertyValueFactory<>("unitPrice"));
+        colUnit.setPrefWidth(85);
+        colUnit.setCellFactory(c -> new TableCell<>() {
+            @Override protected void updateItem(Double val, boolean empty) {
+                super.updateItem(val, empty);
+                setText(empty || val==null ? null : String.format("%.2f", val));
+                setStyle("-fx-alignment:CENTER-RIGHT;-fx-text-fill:" + C_TEXT_B + ";");
+            }
+        });
+
+        TableColumn<Sale,Double> colTotal = new TableColumn<>("Total (Rs)");
+        colTotal.setCellValueFactory(new PropertyValueFactory<>("total"));
+        colTotal.setPrefWidth(90);
+        colTotal.setCellFactory(c -> new TableCell<>() {
+            @Override protected void updateItem(Double val, boolean empty) {
+                super.updateItem(val, empty);
+                setText(empty || val==null ? null : String.format("%.2f", val));
+                setStyle("-fx-alignment:CENTER-RIGHT;-fx-font-weight:700;-fx-text-fill:" + C_TEXT_H + ";");
+            }
+        });
+
+        TableColumn<Sale,String> colPay = colGeneric("Payment","payment",100);
+
+        TableColumn<Sale,String> colStatus = new TableColumn<>("Status");
+        colStatus.setCellValueFactory(new PropertyValueFactory<>("status"));
+        colStatus.setPrefWidth(95);
+        colStatus.setCellFactory(c -> new TableCell<>() {
+            @Override protected void updateItem(String val, boolean empty) {
+                super.updateItem(val, empty);
+                if (empty||val==null){setText(null);setGraphic(null);return;}
+                String[] s = saleStatusStyle(val);
+                Label badge = new Label(val);
+                badge.setStyle(
+                    "-fx-background-color:"+s[0]+";" +
+                    "-fx-text-fill:"+s[1]+";" +
+                    "-fx-font-family:'Segoe UI';" +
+                    "-fx-font-size:10px;" +
+                    "-fx-font-weight:700;" +
+                    "-fx-background-radius:20;" +
+                    "-fx-padding:3 10;"
+                );
+                setGraphic(badge); setText(null);
+                setStyle("-fx-alignment:CENTER;");
+            }
+        });
+
+        TableColumn<Sale,Void> colAction = new TableColumn<>("Actions");
+        colAction.setPrefWidth(85);
+        colAction.setStyle("-fx-alignment:CENTER;");
+        colAction.setCellFactory(c -> new TableCell<>() {
+            final Button delBtn = new Button("Delete");
+            {
+                delBtn.setStyle(
+                    "-fx-background-color:" + C_RED_LT + ";" +
+                    "-fx-text-fill:" + C_RED + ";" +
+                    "-fx-font-family:'Segoe UI';" +
+                    "-fx-font-size:10px;" +
+                    "-fx-font-weight:700;" +
+                    "-fx-background-radius:6;" +
+                    "-fx-cursor:hand;" +
+                    "-fx-padding:4 10;"
+                );
+                delBtn.setOnAction(e -> {
+                    Sale s = getTableView().getItems().get(getIndex());
+                    Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
+                    confirm.setTitle("Confirm Delete");
+                    confirm.setHeaderText("Delete sale " + s.getId() + "?");
+                    confirm.setContentText("This action cannot be undone.");
+                    confirm.showAndWait().ifPresent(btn -> {
+                        if (btn == ButtonType.OK) SALES.remove(s);
+                    });
+                });
+            }
+            @Override protected void updateItem(Void v, boolean empty) {
+                super.updateItem(v, empty);
+                setGraphic(empty ? null : delBtn);
+                setStyle("-fx-alignment:CENTER;");
+            }
+        });
+
+        table.getColumns().addAll(colId, colDate, colCust, colMed, colQty, colUnit, colTotal, colPay, colStatus, colAction);
+        return table;
+    }
+
+    private String[] saleStatusStyle(String status) {
+        return switch (status) {
+            case "Completed" -> new String[]{C_EMERALD_LT, C_EMERALD_DRK};
+            case "Pending"   -> new String[]{C_GOLD_LT,    C_GOLD};
+            case "Refunded"  -> new String[]{C_RED_LT,     C_RED};
+            default          -> new String[]{C_BLUE_LT,    C_BLUE};
+        };
+    }
+
+    private VBox buildAddSaleForm() {
+        VBox form = new VBox(0);
+        form.setStyle(
+            "-fx-background-color:" + C_WHITE + ";" +
+            "-fx-background-radius:14;" +
+            "-fx-effect:dropshadow(gaussian,rgba(0,0,0,0.07),16,0,0,3);"
+        );
+
+        HBox formHeader = new HBox();
+        formHeader.setPadding(new Insets(18, 20, 16, 20));
+        formHeader.setStyle("-fx-border-color:" + C_BORDER + ";-fx-border-width:0 0 1 0;");
+        formHeader.setAlignment(Pos.CENTER_LEFT);
+
+        Rectangle accentBar = new Rectangle(4, 22);
+        accentBar.setFill(Color.web(C_EMERALD));
+        accentBar.setArcWidth(4); accentBar.setArcHeight(4);
+        HBox.setMargin(accentBar, new Insets(0, 10, 0, 0));
+
+        Label formTitle = new Label("Record New Sale");
+        formTitle.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:14px;-fx-font-weight:700;-fx-text-fill:" + C_TEXT_H + ";");
+        formHeader.getChildren().addAll(accentBar, formTitle);
+
+        VBox fields = new VBox(0);
+        fields.setPadding(new Insets(18, 20, 20, 20));
+
+        ComboBox<String> fCustomer = formCombo("Select customer");
+        CUSTOMERS.forEach(c -> fCustomer.getItems().add(c.getName()));
+
+        ComboBox<String> fMedicine = formCombo("Select medicine");
+        MEDICINES.forEach(m -> fMedicine.getItems().add(m.getName()));
+
+        TextField fQty = formTextField("e.g. 2");
+        ComboBox<String> fPayment = formCombo("Select payment method", "Cash","Card","Bank Transfer","Mobile Wallet");
+        ComboBox<String> fStatus  = formCombo("Select status", "Completed","Pending","Refunded");
+
+        Label unitPriceLbl = new Label("Unit Price: —");
+        unitPriceLbl.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:11px;-fx-text-fill:" + C_TEXT_M + ";-fx-font-weight:600;");
+        VBox.setMargin(unitPriceLbl, new Insets(4, 0, 0, 0));
+
+        fMedicine.valueProperty().addListener((o, ov, nv) -> {
+            if (nv != null) {
+                MEDICINES.stream().filter(m -> m.getName().equals(nv)).findFirst()
+                    .ifPresent(m -> unitPriceLbl.setText(String.format("Unit Price: Rs %.2f  ·  In stock: %d", m.getPrice(), m.getQuantity())));
+            } else {
+                unitPriceLbl.setText("Unit Price: —");
+            }
+        });
+
+        Label errCust = errLabel(); Label errMed = errLabel(); Label errQty = errLabel();
+        Label errPay  = errLabel(); Label errStat = errLabel();
+
+        fields.getChildren().addAll(
+            formLabel("Customer"), fCustomer, errCust,
+            vSpacer(10),
+            formLabel("Medicine"), fMedicine, unitPriceLbl, errMed,
+            vSpacer(10),
+            formLabel("Quantity"), fQty, errQty,
+            vSpacer(10),
+            formLabel("Payment Method"), fPayment, errPay,
+            vSpacer(10),
+            formLabel("Status"), fStatus, errStat
+        );
+
+        Label globalErr = new Label();
+        globalErr.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:11px;-fx-text-fill:" + C_RED + ";-fx-wrap-text:true;");
+        globalErr.setVisible(false);
+        globalErr.setMaxWidth(Double.MAX_VALUE);
+        VBox.setMargin(globalErr, new Insets(10, 20, 0, 20));
+
+        Button addBtn = new Button("+ Record Sale");
+        addBtn.setMaxWidth(Double.MAX_VALUE);
+        addBtn.setPrefHeight(42);
+        addBtn.setStyle(
+            "-fx-background-color:" + C_EMERALD + ";" +
+            "-fx-text-fill:white;" +
+            "-fx-font-family:'Segoe UI';" +
+            "-fx-font-size:13px;" +
+            "-fx-font-weight:700;" +
+            "-fx-background-radius:10;" +
+            "-fx-cursor:hand;"
+        );
+        VBox.setMargin(addBtn, new Insets(16, 20, 8, 20));
+        addBtn.setOnMouseEntered(e -> addBtn.setStyle(addBtn.getStyle().replace(C_EMERALD, C_EMERALD_DRK)));
+        addBtn.setOnMouseExited(e  -> addBtn.setStyle(addBtn.getStyle().replace(C_EMERALD_DRK, C_EMERALD)));
+
+        Button resetBtn = new Button("Clear Form");
+        resetBtn.setMaxWidth(Double.MAX_VALUE);
+        resetBtn.setPrefHeight(36);
+        resetBtn.setStyle(
+            "-fx-background-color:transparent;" +
+            "-fx-text-fill:" + C_TEXT_M + ";" +
+            "-fx-font-family:'Segoe UI';" +
+            "-fx-font-size:12px;" +
+            "-fx-background-radius:10;" +
+            "-fx-border-color:" + C_BORDER + ";" +
+            "-fx-border-radius:10;" +
+            "-fx-cursor:hand;"
+        );
+        VBox.setMargin(resetBtn, new Insets(0, 20, 20, 20));
+        resetBtn.setOnAction(e -> {
+            fCustomer.setValue(null); fMedicine.setValue(null); fQty.clear();
+            fPayment.setValue(null); fStatus.setValue(null);
+            unitPriceLbl.setText("Unit Price: —");
+            clearErrors(errCust, errMed, errQty, errPay, errStat, globalErr);
+        });
+
+        addBtn.setOnAction(e -> {
+            clearErrors(errCust, errMed, errQty, errPay, errStat, globalErr);
+            boolean valid = true;
+
+            String customer = fCustomer.getValue();
+            if (customer == null) { showErr(errCust, "Select a customer."); valid=false; }
+
+            String medicine = fMedicine.getValue();
+            if (medicine == null) { showErr(errMed, "Select a medicine."); valid=false; }
+
+            final int [] qty = new int[1];
+            try {
+                qty[0] = Integer.parseInt(fQty.getText().trim());
+                if (qty[0] <= 0) { showErr(errQty, "Must be greater than 0."); valid=false; }
+            } catch (NumberFormatException ex) { showErr(errQty, "Enter a whole number."); valid=false; }
+
+            String payment = fPayment.getValue();
+            if (payment == null) { showErr(errPay, "Select a payment method."); valid=false; }
+
+            String status = fStatus.getValue();
+            if (status == null) { showErr(errStat, "Select a status."); valid=false; }
+
+            if (!valid) return;
+
+            Optional<Medicine> medOpt = MEDICINES.stream().filter(m -> m.getName().equals(medicine)).findFirst();
+            if (medOpt.isPresent() && medOpt.get().getQuantity() < qty[0]) {
+                globalErr.setText("Insufficient stock for " + medicine + ". Available: " + medOpt.get().getQuantity());
+                globalErr.setVisible(true);
+                shakeNode(form);
+                return;
+            }
+
+            double unitPrice = medOpt.map(Medicine::getPrice).orElse(0.0);
+
+            String newId = String.format("S%03d", SALES.size()+1);
+            String today = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd"));
+            SALES.add(new Sale(newId, today, customer, medicine, qty[0], unitPrice, payment, status));
+
+            medOpt.ifPresent(m -> m.setQuantity(m.getQuantity() - qty[0]));
+
+            fCustomer.setValue(null); fMedicine.setValue(null); fQty.clear();
+            fPayment.setValue(null); fStatus.setValue(null);
+            unitPriceLbl.setText("Unit Price: —");
+
+            showToast("✓  Sale recorded for " + customer + ".", C_EMERALD);
+        });
+
+        form.getChildren().addAll(formHeader, fields, globalErr, addBtn, resetBtn);
+        return form;
+    }
+
+    // ═════════════════════════════════════════════════
+    //  PAGE — REPORTS
+    // ═════════════════════════════════════════════════
+    private VBox buildReportsBody() {
+        VBox body = new VBox(0);
+
+        double totalRevenue = SALES.stream().filter(s -> !s.getStatus().equals("Refunded")).mapToDouble(Sale::getTotal).sum();
+        double stockValue   = MEDICINES.stream().mapToDouble(m -> m.getPrice() * m.getQuantity()).sum();
+        long totalCustomers  = CUSTOMERS.size();
+        double avgOrder      = SALES.isEmpty() ? 0 : SALES.stream().mapToDouble(Sale::getTotal).average().orElse(0);
+
+        HBox kpiRow = new HBox(16);
+        kpiRow.getChildren().addAll(
+            kpiCard("Total Revenue", String.format("Rs %.0f", totalRevenue), "From completed sales",     C_EMERALD, C_EMERALD_LT, "💰"),
+            kpiCard("Stock Value",   String.format("Rs %.0f", stockValue),   "Current inventory worth",  C_BLUE,    C_BLUE_LT,    "📦"),
+            kpiCard("Customers",     String.valueOf(totalCustomers),         "Total registered",         C_PURPLE,  C_PURPLE_LT,  "👥"),
+            kpiCard("Avg Order",     String.format("Rs %.0f", avgOrder),     "Per transaction",          C_GOLD,    C_GOLD_LT,    "📊")
+        );
+        for (Node n : kpiRow.getChildren()) HBox.setHgrow(n, Priority.ALWAYS);
+        VBox.setMargin(kpiRow, new Insets(24, 28, 0, 28));
+        body.getChildren().add(kpiRow);
+
+        HBox lower = new HBox(20);
+        lower.setPadding(new Insets(24, 28, 28, 28));
+
+        VBox categoryCard = buildCategoryBreakdownCard();
+        HBox.setHgrow(categoryCard, Priority.ALWAYS);
+
+        VBox supplierCard = buildSupplierBreakdownCard();
+        supplierCard.setPrefWidth(360);
+        supplierCard.setMinWidth(320);
+        supplierCard.setMaxWidth(380);
+
+        lower.getChildren().addAll(categoryCard, supplierCard);
+        body.getChildren().add(lower);
+
+        return body;
+    }
+
+    private VBox buildCategoryBreakdownCard() {
+        VBox card = new VBox(0);
+        card.setStyle(
+            "-fx-background-color:" + C_WHITE + ";" +
+            "-fx-background-radius:14;" +
+            "-fx-effect:dropshadow(gaussian,rgba(0,0,0,0.07),16,0,0,3);"
+        );
+
+        HBox header = new HBox();
+        header.setPadding(new Insets(18, 20, 16, 20));
+        header.setStyle("-fx-border-color:" + C_BORDER + ";-fx-border-width:0 0 1 0;");
+        Label titleLbl = new Label("Stock Value by Category");
+        titleLbl.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:15px;-fx-font-weight:700;-fx-text-fill:" + C_TEXT_H + ";");
+        header.getChildren().add(titleLbl);
+
+        VBox rows = new VBox(14);
+        rows.setPadding(new Insets(20));
+
+        Map<String,Double> byCat = MEDICINES.stream().collect(Collectors.groupingBy(
+            Medicine::getCategory, Collectors.summingDouble(m -> m.getPrice() * m.getQuantity())));
+        double max = byCat.values().stream().max(Double::compare).orElse(1.0);
+
+        byCat.entrySet().stream()
+            .sorted(Map.Entry.<String,Double>comparingByValue().reversed())
+            .forEach(entry -> {
+                VBox row = new VBox(4);
+                HBox labelRow = new HBox();
+                Label catLbl = new Label(entry.getKey());
+                catLbl.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:12px;-fx-font-weight:600;-fx-text-fill:" + C_TEXT_B + ";");
+                Region sp = new Region();
+                HBox.setHgrow(sp, Priority.ALWAYS);
+                Label valLbl = new Label(String.format("Rs %.0f", entry.getValue()));
+                valLbl.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:12px;-fx-font-weight:700;-fx-text-fill:" + C_TEXT_H + ";");
+                labelRow.getChildren().addAll(catLbl, sp, valLbl);
+
+                StackPane barBg = new StackPane();
+                barBg.setAlignment(Pos.CENTER_LEFT);
+                Rectangle bg = new Rectangle(280, 8);
+                bg.setFill(Color.web(C_BORDER));
+                bg.setArcWidth(8); bg.setArcHeight(8);
+                Rectangle fg = new Rectangle(Math.max(6, 280.0 * (entry.getValue() / max)), 8);
+                fg.setFill(Color.web(C_EMERALD));
+                fg.setArcWidth(8); fg.setArcHeight(8);
+                barBg.getChildren().addAll(bg, fg);
+                StackPane.setAlignment(fg, Pos.CENTER_LEFT);
+
+                row.getChildren().addAll(labelRow, barBg);
+                rows.getChildren().add(row);
+            });
+
+        card.getChildren().addAll(header, rows);
+        return card;
+    }
+
+    private VBox buildSupplierBreakdownCard() {
+        VBox card = new VBox(0);
+        card.setStyle(
+            "-fx-background-color:" + C_WHITE + ";" +
+            "-fx-background-radius:14;" +
+            "-fx-effect:dropshadow(gaussian,rgba(0,0,0,0.07),16,0,0,3);"
+        );
+
+        HBox header = new HBox();
+        header.setPadding(new Insets(18, 20, 16, 20));
+        header.setStyle("-fx-border-color:" + C_BORDER + ";-fx-border-width:0 0 1 0;");
+        Label titleLbl = new Label("Top Suppliers");
+        titleLbl.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:15px;-fx-font-weight:700;-fx-text-fill:" + C_TEXT_H + ";");
+        header.getChildren().add(titleLbl);
+
+        VBox rows = new VBox(2);
+        rows.setPadding(new Insets(8, 20, 20, 20));
+
+        Map<String,Long> bySupplier = MEDICINES.stream().collect(Collectors.groupingBy(Medicine::getSupplier, Collectors.counting()));
+        Map<String,Double> valueBySupplier = MEDICINES.stream().collect(Collectors.groupingBy(
+            Medicine::getSupplier, Collectors.summingDouble(m -> m.getPrice() * m.getQuantity())));
+
+        bySupplier.entrySet().stream()
+            .sorted(Map.Entry.<String,Long>comparingByValue().reversed())
+            .forEach(entry -> {
+                HBox row = new HBox(10);
+                row.setAlignment(Pos.CENTER_LEFT);
+                row.setPadding(new Insets(10, 0, 10, 0));
+                row.setStyle("-fx-border-color:" + C_BORDER + ";-fx-border-width:0 0 1 0;");
+
+                VBox info = new VBox(2);
+                Label nameLbl = new Label(entry.getKey());
+                nameLbl.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:12px;-fx-font-weight:600;-fx-text-fill:" + C_TEXT_B + ";");
+                Label countLbl = new Label(entry.getValue() + " SKUs");
+                countLbl.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:10px;-fx-text-fill:" + C_TEXT_M + ";");
+                info.getChildren().addAll(nameLbl, countLbl);
+
+                Region sp = new Region();
+                HBox.setHgrow(sp, Priority.ALWAYS);
+
+                Label valLbl = new Label(String.format("Rs %.0f", valueBySupplier.getOrDefault(entry.getKey(), 0.0)));
+                valLbl.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:13px;-fx-font-weight:700;-fx-text-fill:" + C_EMERALD_DRK + ";");
+
+                row.getChildren().addAll(info, sp, valLbl);
+                rows.getChildren().add(row);
+            });
+
+        card.getChildren().addAll(header, rows);
+        return card;
+    }
+
+    // ─────────────────────────────────────────────────
+    //  EXPIRY ALERT POPUP
+    // ─────────────────────────────────────────────────
+    private void checkExpiryAlert() {
+        List<Medicine> expired = MEDICINES.stream()
+            .filter(m -> m.getStatus().equals("Expired")).collect(Collectors.toList());
+        List<Medicine> expiring = MEDICINES.stream()
+            .filter(m -> m.getStatus().equals("Expiring")).collect(Collectors.toList());
+        if (expired.isEmpty() && expiring.isEmpty()) return;
+
+        StringBuilder sb = new StringBuilder();
+        if (!expired.isEmpty()) {
+            sb.append("🔴  EXPIRED (").append(expired.size()).append("):\n");
+            expired.forEach(m -> sb.append("    • ").append(m.getName())
+                                   .append("  [").append(m.getExpiry()).append("]\n"));
+            sb.append("\n");
+        }
+        if (!expiring.isEmpty()) {
+            sb.append("🟡  EXPIRING WITHIN 30 DAYS (").append(expiring.size()).append("):\n");
+            expiring.forEach(m -> sb.append("    • ").append(m.getName())
+                                    .append("  [").append(m.getExpiry()).append("]\n"));
+        }
+
+        Alert alert = new Alert(Alert.AlertType.WARNING);
+        alert.setTitle("⚠  Stock Expiry Alert — PharmaX");
+        alert.setHeaderText("Medicines Requiring Immediate Attention");
+        alert.setContentText(sb.toString());
+        alert.getDialogPane().setMinHeight(Region.USE_PREF_SIZE);
+        alert.initOwner(stage);
+        alert.showAndWait();
+    }
+
+    // ─────────────────────────────────────────────────
+    //  TOAST NOTIFICATION
+    // ─────────────────────────────────────────────────
+    private void showToast(String message, String color) {
+        Label toast = new Label(message);
+        toast.setStyle(
+            "-fx-background-color:" + color + ";" +
+            "-fx-text-fill:white;" +
+            "-fx-font-family:'Segoe UI';" +
+            "-fx-font-size:13px;" +
+            "-fx-font-weight:600;" +
+            "-fx-background-radius:10;" +
+            "-fx-padding:12 20;" +
+            "-fx-effect:dropshadow(gaussian,rgba(0,0,0,0.25),12,0,0,4);"
+        );
+
+        StackPane toastPane = new StackPane(toast);
+        toastPane.setAlignment(Pos.BOTTOM_CENTER);
+        toastPane.setMouseTransparent(true);
+        toastPane.setPadding(new Insets(0, 0, 40, 0));
+
+        Scene scene = stage.getScene();
+        if (!(scene.getRoot() instanceof StackPane sp)) {
+            StackPane wrapper = new StackPane(scene.getRoot(), toastPane);
+            stage.setScene(new Scene(wrapper, scene.getWidth(), scene.getHeight()));
+        } else {
+            sp.getChildren().add(toastPane);
+        }
+
+        FadeTransition fadeIn = new FadeTransition(Duration.millis(300), toastPane);
+        fadeIn.setFromValue(0); fadeIn.setToValue(1);
+        PauseTransition pause = new PauseTransition(Duration.seconds(2.5));
+        FadeTransition fadeOut = new FadeTransition(Duration.millis(400), toastPane);
+        fadeOut.setFromValue(1); fadeOut.setToValue(0);
+        fadeOut.setOnFinished(e -> {
+            if (scene.getRoot() instanceof StackPane sp2) sp2.getChildren().remove(toastPane);
+        });
+        new SequentialTransition(fadeIn, pause, fadeOut).play();
+    }
+
+    // ─────────────────────────────────────────────────
+    //  UTILITY — UI BUILDERS
+    // ─────────────────────────────────────────────────
+    private <T> TableColumn<Medicine, T> col(String title, String prop, double w) {
+        TableColumn<Medicine, T> c = new TableColumn<>(title);
+        c.setCellValueFactory(new PropertyValueFactory<>(prop));
+        c.setPrefWidth(w);
+        c.setCellFactory(col2 -> new TableCell<>() {
+            @Override protected void updateItem(T val, boolean empty) {
+                super.updateItem(val, empty);
+                setText(empty || val==null ? null : val.toString());
+                setStyle("-fx-text-fill:" + C_TEXT_B + ";-fx-font-family:'Segoe UI';-fx-font-size:12px;");
+            }
+        });
+        return c;
+    }
+
+    /** Generic version of {@link #col} that works for any row type (Customer, Sale, etc). */
+    private <S, T> TableColumn<S, T> colGeneric(String title, String prop, double w) {
+        TableColumn<S, T> c = new TableColumn<>(title);
+        c.setCellValueFactory(new PropertyValueFactory<>(prop));
+        c.setPrefWidth(w);
+        c.setCellFactory(col2 -> new TableCell<>() {
+            @Override protected void updateItem(T val, boolean empty) {
+                super.updateItem(val, empty);
+                setText(empty || val==null ? null : val.toString());
+                setStyle("-fx-text-fill:" + C_TEXT_B + ";-fx-font-family:'Segoe UI';-fx-font-size:12px;");
+            }
+        });
+        return c;
+    }
+
+    private String[] statusStyle(String status) {
+        return switch (status) {
+            case "In Stock"  -> new String[]{C_EMERALD_LT, C_EMERALD_DRK};
+            case "Low Stock" -> new String[]{C_GOLD_LT,    C_GOLD};
+            case "Expiring"  -> new String[]{C_GOLD_LT,    C_GOLD};
+            case "Expired"   -> new String[]{C_RED_LT,     C_RED};
+            default          -> new String[]{C_BLUE_LT,    C_BLUE};
+        };
+    }
+
+    private Label buildPlaceholder(String text) {
+        Label l = new Label(text);
+        l.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:13px;-fx-text-fill:" + C_TEXT_M + ";");
+        return l;
+    }
+
+    private Label fieldLabel(String text) {
+        Label l = new Label(text.toUpperCase());
+        l.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:10px;-fx-font-weight:700;" +
+                   "-fx-text-fill:" + C_TEXT_M + ";-fx-letter-spacing:0.5;");
+        return l;
+    }
+
+    private TextField loginTextField(String prompt) {
+        TextField f = new TextField();
+        f.setPromptText(prompt);
+        styleLoginField(f);
+        return f;
+    }
+
+    private void styleLoginField(TextInputControl f) {
+        f.setStyle(
+            "-fx-background-color:" + C_CANVAS + ";" +
+            "-fx-background-radius:10;" +
+            "-fx-border-color:" + C_BORDER + ";" +
+            "-fx-border-radius:10;" +
+            "-fx-border-width:1.5;" +
+            "-fx-font-family:'Segoe UI';" +
+            "-fx-font-size:13px;" +
+            "-fx-text-fill:" + C_TEXT_B + ";" +
+            "-fx-padding:11 14;"
+        );
+        f.setPrefHeight(44);
+        f.setMaxWidth(Double.MAX_VALUE);
+        f.focusedProperty().addListener((o, ov, nv) -> {
+            String base = f.getStyle();
+            if (nv) f.setStyle(base.replace(C_BORDER, C_EMERALD));
+            else    f.setStyle(base.replace(C_EMERALD, C_BORDER));
+        });
+    }
+
+    private Label formLabel(String text) {
+        Label l = new Label(text);
+        l.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:11px;-fx-font-weight:700;" +
+                   "-fx-text-fill:" + C_TEXT_B + ";");
+        VBox.setMargin(l, new Insets(0, 0, 4, 0));
+        return l;
+    }
+
+    private TextField formTextField(String prompt) {
+        TextField f = new TextField();
+        f.setPromptText(prompt);
+        f.setMaxWidth(Double.MAX_VALUE);
+        f.setPrefHeight(36);
+        f.setStyle(
+            "-fx-background-color:" + C_CANVAS + ";" +
+            "-fx-background-radius:8;" +
+            "-fx-border-color:" + C_BORDER + ";" +
+            "-fx-border-radius:8;" +
+            "-fx-border-width:1;" +
+            "-fx-font-family:'Segoe UI';" +
+            "-fx-font-size:12px;" +
+            "-fx-text-fill:" + C_TEXT_B + ";" +
+            "-fx-padding:0 10;"
+        );
+        f.focusedProperty().addListener((o, ov, nv) -> {
+            String s = f.getStyle();
+            if (nv) f.setStyle(s.replace(C_BORDER, C_EMERALD));
+            else    f.setStyle(s.replace(C_EMERALD, C_BORDER));
+        });
+        return f;
+    }
+
+    private ComboBox<String> formCombo(String prompt, String... items) {
+        ComboBox<String> cb = new ComboBox<>();
+        cb.setPromptText(prompt);
+        cb.getItems().addAll(items);
+        cb.setMaxWidth(Double.MAX_VALUE);
+        cb.setPrefHeight(36);
+        cb.setStyle(
+            "-fx-background-color:" + C_CANVAS + ";" +
+            "-fx-background-radius:8;" +
+            "-fx-border-color:" + C_BORDER + ";" +
+            "-fx-border-radius:8;" +
+            "-fx-font-family:'Segoe UI';" +
+            "-fx-font-size:12px;"
+        );
+        return cb;
+    }
+
+    private Label errLabel() {
+        Label l = new Label();
+        l.setStyle("-fx-font-family:'Segoe UI';-fx-font-size:10px;-fx-text-fill:" + C_RED + ";");
+        l.setVisible(false);
+        l.setManaged(false);
+        return l;
+    }
+
+    private void showErr(Label l, String msg) {
+        l.setText("⚠  " + msg); l.setVisible(true); l.setManaged(true);
+    }
+
+    private void clearErrors(Label... labels) {
+        for (Label l : labels) { l.setVisible(false); l.setManaged(false); l.setText(""); }
+    }
+
+    private Region vSpacer(double h) {
+        Region r = new Region(); r.setPrefHeight(h); r.setMinHeight(h); return r;
+    }
+
+    private void shakeNode(Node node) {
+        TranslateTransition tt = new TranslateTransition(Duration.millis(60), node);
+        tt.setCycleCount(6); tt.setAutoReverse(true); tt.setByX(9); tt.play();
+    }
+
+    // ─────────────────────────────────────────────────
+    //  EXPORT CSV (bonus)
+    // ─────────────────────────────────────────────────
+    private void exportMedicinesCSV() {
+        try (java.io.FileWriter fw = new java.io.FileWriter("pharmax_export.csv")) {
+            fw.write("ID,Name,Category,Quantity,Price,ExpiryDate,Supplier,Status\n");
+            for (Medicine m : MEDICINES)
+                fw.write(String.join(",", m.getId(), m.getName(), m.getCategory(),
+                    String.valueOf(m.getQuantity()), String.valueOf(m.getPrice()),
+                    m.getExpiry(), m.getSupplier(), m.getStatus()) + "\n");
+        } catch (java.io.IOException ignored) {}
+    }
+}
